@@ -362,6 +362,18 @@
       }
       // ★ 자동정리로 휴지통에 갔던 작업이 로컬에 다시 있으면 = 오삭제 → 자동 복원
       if (sd && sd.cleanupTrashed) { p.trashed = false; p.cleanupTrashed = false; p.restoredAt = firebase.firestore.FieldValue.serverTimestamp(); }
+      /* ★★ 2026-12-11 — 날짜를 원래 날짜로 되돌린 일정이 상대 폰에 안 보이던 문제 (사용자 신고)
+         ☠️ 금 → 토 → 금 처럼 예전 날짜로 되돌리면 새 폴더 이름이 **옛 문서 이름과 똑같다.**
+            그 옛 문서는 첫 번째 변경 때 trashed + movedTo 로 표시돼 있다. 여기서 merge 로 올리면
+            내용만 바뀌고 trashed 는 그대로 남아 상대 달력에서 걸러진다. 그 사이 토요일 문서는
+            '새 문서가 휴지통 상태'라 정리도 안 돼, 상대 폰에는 토요일만 남았다.
+         → 로컬에 폴더가 있어 올리는 것이므로 '옮겨 감' 표시를 걷어 낸다.
+         ⚠️ movedTo 가 있는 것만 — 사람이 직접 버린 일정(trashed 만 있음)은 건드리지 않는다. */
+      if (sd && sd.trashed && sd.movedTo) {
+        p.trashed = false; p.trashedAt = null;
+        p.movedTo = firebase.firestore.FieldValue.delete();
+        p.restoredAt = firebase.firestore.FieldValue.serverTimestamp();
+      }
       return itemsCol().doc(id).set(p, { merge: true })
         .then(function () { try { localStorage.setItem(hkey(uid, id), h); } catch (e) {} })
         .catch(function (e) { console.warn('[CloudSync] 업로드 실패', id, e && e.code); });
@@ -518,7 +530,9 @@
               if (isWork && !d.trashed && !d.claimedBy) cloudWork++;
               /* ★ R1 — 정리로 휴지통에 간 것(cleanupTrashed)은 '있다'로 치지 않는다.
                  사람이 손으로 버린 것(trashed 만 있고 cleanupTrashed 없음)은 그대로 존중한다. */
-              if (!d.cleanupTrashed) cloudHas[id] = 1;
+              /* ★ 2026-12-11 — '옮겨 감' 표시된 문서인데 로컬에 같은 이름 폴더가 있다
+                   = 원래 날짜로 되돌린 일정. 있다로 치면 영영 다시 안 올라간다. */
+              if (!d.cleanupTrashed && !(d.trashed && d.movedTo && curSet[id])) cloudHas[id] = 1;
               cloudHash[id] = d[HASH_FIELD] || '';
               cloudSaved[id] = d.savedAt || 0;
               if (curSet[id]) return;                                              // 로컬에 있음 → 유지
@@ -903,7 +917,11 @@
   /* 대기 하나를 한 번 시도. 새 문서가 아직 안 보이면 false(목록에 남긴다) */
   function retireOnce(uid, o, n){
     return itemsCol().doc(safeId(n)).get().then(function (snap) {
-      if (!snap.exists || (snap.data() || {}).trashed) return false;
+      var nd = snap.exists ? (snap.data() || {}) : null;
+      /* ★ 2026-12-11 — 원래 날짜로 되돌린 경우, 새 문서가 예전의 '옮겨 감' 표시를 단 채로 있다.
+           해시를 지워 두면 다음 동기화의 pushOne 이 표시를 걷어 내며 다시 올린다(위 pushOne 주석). */
+      if (nd && nd.trashed && nd.movedTo) { try { localStorage.removeItem(hkey(uid, safeId(n))); } catch (e) {} }
+      if (!nd || nd.trashed) return false;
       return markMoved(uid, o, n).then(function (ok) { if (ok) dropRetire(uid, o); return ok; });
     }, function () { return false; });
   }

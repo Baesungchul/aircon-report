@@ -69,6 +69,9 @@
                       '방금 저장된 사진을 <b>번호 순서대로</b> 고르세요',
                       '내용 칸을 길게 눌러 <b>붙여넣기</b> 하세요 (사진과 글은 따로 들어갑니다)'] }
   };
+  /* ★ 2026-12-12 ai.js 의 당근 채널 키는 'daangn' 이다. 이 표는 예전부터 'carrot' 이라
+       같은 항목을 두 이름으로 찾게 한다(이름을 하나로 바꾸면 다른 호출부가 깨질 수 있다). */
+  CH.daangn = CH.carrot;
 
   function isNative() {
     return !!(window.Capacitor && typeof Capacitor.isNativePlatform === 'function' && Capacitor.isNativePlatform());

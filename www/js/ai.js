@@ -1906,7 +1906,10 @@
     /* ☠️ 2026-08-27 여기 채널 이름은 위 CHANNELS 의 **키와 정확히 같아야 한다.**
          페이스북을 'fb' 로 적어 둬서 실제 키 'facebook' 과 안 맞았고, 그 결과
          페이스북에서만 올리기 버튼이 조용히 안 떴다(사용자 지적). 줄임말을 쓰지 말 것. */
-    var _snsCh = (['naver', 'carrot', 'insta', 'facebook'].indexOf(chId) >= 0);
+    /* ☠️ 2026-12-12 여기 'carrot' 으로 적혀 있었는데 실제 채널 키는 'daangn' 이라
+         당근 글에서만 📱 올리기 버튼이 조용히 안 떴다(위 'fb' 사고와 같은 모양).
+         sns_share.js 쪽 표는 키가 'carrot' 이라 거기에 'daangn' 별칭을 달았다. */
+    var _snsCh = (['naver', 'daangn', 'insta', 'facebook'].indexOf(chId) >= 0);
     var _snsMo = !!(_snsCh && window.SnsShare && SnsShare.available());
     var _snsPc = !!(chId === 'naver' && window.SnsShare && SnsShare.openPc);
     var _snsMoLabel = (chId === 'naver') ? '📱 모바일 블로그에 올리기'

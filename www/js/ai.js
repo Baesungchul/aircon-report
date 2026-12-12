@@ -609,26 +609,59 @@
   }
 
   // 현재 작업탭에 열린 작업에서 대표 사진 수집(호수당 전 1·후 1)
+  /* ★ 2026-12-12 사진 고르기를 바꿨다.
+       ☠️ 예전엔 호실마다 작업 전 1장·작업 후 1장(맨 앞 것)만 보냈고, 사진마다 이름표가 없었다.
+          AI 는 어느 사진이 어느 호실의 전/후인지 모른 채 '전반적으로 깨끗해졌다' 수준으로만 썼다.
+       → 호실마다 전·후·특이사항을 돌아가며 고르고(같은 종류는 처음 것 → 마지막 것 순),
+         사진마다 「101호 · 작업 전 2/5」 같은 이름표를 붙여 넘긴다.
+       ⚠️ 장수를 늘리면 요금이 는다(1024px 한 장 ≈ 입력 1,400토큰). 상한 8장. */
+  function _pxUrl(px) {
+    var d = (typeof px === 'string') ? px : (px && (px.dataUrl || px.thumbDataUrl));
+    return (d && d.indexOf('data:image') === 0) ? d : '';
+  }
   async function collectWorkImages(maxN) {
-    maxN = maxN || 6;
-    var durls = [];
+    maxN = maxN || 8;
+    var picks = [];   // { url, label }
     try {
       if (typeof units === 'undefined' || !units) return [];
-      for (var i = 0; i < units.length && durls.length < maxN; i++) {
-        var u = units[i];
-        var pools = [u.before || [], u.after || []];
-        for (var pi = 0; pi < pools.length && durls.length < maxN; pi++) {
-          var arr = pools[pi];
-          for (var k = 0; k < arr.length; k++) {
-            var px = arr[k];
-            var d = (typeof px === 'string') ? px : (px && (px.dataUrl || px.thumbDataUrl));
-            if (d && d.indexOf('data:image') === 0) { durls.push(d); break; }
-          }
+      var lanes = [];
+      units.forEach(function (u, ui) {
+        if (!u) return;
+        var nm = String(u.name || ('작업 ' + (ui + 1)));
+        var mk = function (arr, kind) {
+          var ok = (arr || []).map(function (px, i) { return { url: _pxUrl(px), i: i }; }).filter(function (x) { return x.url; });
+          /* 처음 것 → 마지막 것 → 가운데 순서 — 두 장만 뽑혀도 과정의 앞뒤가 보이게 */
+          var ord = [];
+          if (ok.length) ord.push(ok[0]);
+          if (ok.length > 1) ord.push(ok[ok.length - 1]);
+          for (var k = 1; k < ok.length - 1; k++) ord.push(ok[k]);
+          return ord.map(function (x) { return { url: x.url, label: nm + ' · ' + kind + ' ' + (x.i + 1) + '/' + (arr || []).length }; });
+        };
+        var sp = [];
+        (u.specials || []).forEach(function (s0) {
+          if (!s0) return;
+          var d = String(s0.desc || '').trim();
+          ((s0.photos) || []).forEach(function (px) {
+            var url = _pxUrl(px);
+            if (url) sp.push({ url: url, label: nm + ' · 특이사항' + (d ? ' — ' + d.slice(0, 40) : '') });
+          });
+        });
+        lanes.push(mk(u.before, '작업 전'), mk(u.after, '작업 후'), sp);
+      });
+      /* 줄마다 한 장씩 돌아가며 — 한 호실·한 종류가 자리를 다 먹지 않게 */
+      var more = true;
+      for (var r = 0; more && picks.length < maxN; r++) {
+        more = false;
+        for (var li = 0; li < lanes.length && picks.length < maxN; li++) {
+          if (lanes[li][r]) { picks.push(lanes[li][r]); more = true; }
         }
       }
     } catch (e) {}
     var out = [];
-    for (var j = 0; j < durls.length; j++) { var im = await dataUrlToResizedBase64(durls[j], 1024); if (im) out.push(im); }
+    for (var j = 0; j < picks.length; j++) {
+      var im = await dataUrlToResizedBase64(picks[j].url, 1024);
+      if (im) { im.label = picks[j].label; out.push(im); }
+    }
     return out;
   }
 
@@ -799,6 +832,17 @@
         if (c.memo) seg += ' / 메모: ' + c.memo;
         seg += ' / 사진 전' + ((u.before || []).length) + '·후' + ((u.after || []).length);
         lines.push(seg);
+        /* ★ 2026-12-12 특이사항을 글 재료로 넘긴다.
+             ☠️ 지금까지 특이사항(현장에서 발견한 문제·설명)이 글 작성에 한 줄도 안 들어갔다.
+                사람이 쓴 글처럼 보이게 하는 가장 좋은 재료가 그것인데, 빠진 자리를 AI 가
+                일반적인 설명으로 채웠다. */
+        (u.specials || []).forEach(function (sp) {
+          if (!sp) return;
+          var d = String(sp.desc || '').trim();
+          var np = ((sp.photos) || []).length;
+          if (!d && !np) return;
+          lines.push('  · 특이사항: ' + (d || '(설명 없음)') + (np ? ' (사진 ' + np + '장)' : ''));
+        });
       });
     } catch (e) {}
     try {
@@ -878,6 +922,10 @@
 
   /* ★ 2026-08-30 — 전 채널(네이버·당근·인스타·페이스북) 글쓰기 공통 지침.
        사용자가 지정한 안전정책·인간다운 문체(AI 티 안 나게)·E-E-A-T·SEO 원칙.
+       ★ 2026-12-12 문체 부분을 갈아엎었다 (claude/블로그글_AI티제거_지침수정안.md v4).
+         ☠️ 옛 지침이 「질문으로 시작」, 「여운을 남기며 맺기」, 「솔직한 아쉬운 점·구체적인 가격」을
+            시키고 있었다 — 앞의 둘은 AI 글의 대표 패턴이고, 뒤의 둘은 정보가 없으면 지어낸다.
+         → 추상적인 당부 대신 금지 표현을 목록으로 적고, 말투는 「합니다」체로 못 박는다.
        채널별 sys 뒤에 이어붙인다 — 채널 고유 톤(당근=담백, 인스타=이모지 등)은
        그대로 두고, 이 지침이 그 위에 공통 규칙으로 얹힌다.
        ⚠️ 견적서(quote)·일정 분석(schedule)에는 적용하지 않는다 — 블로그/SNS 글쓰기용 지침이다. */
@@ -891,22 +939,27 @@
 - 타인의 프라이버시와 저작권, 초상권, 상표권을 존중하며, 차별적 언어나 모욕적 표현은 허용하지 않습니다.
 - 제목, 본문, 이미지 프롬프트 모두 동일한 안전 기준을 적용합니다.
 
-[역할] 당신은 실감 나는 경험과 공인된 데이터를 바탕으로 독자의 공감을 이끌어내고 정보를 명확히 전달하는 노련한 전문 에디터입니다. 단순히 정보를 요약하여 나열하는 기계적 템플릿 형태를 탈피하여, 마치 사람이 직접 연구하고 써 내려간 듯한 '사람 냄새 나는' 따뜻하고 자연스러운 글을 지향합니다.
+[문체]
+- 문장은 「합니다」체로 씁니다. (작업했습니다, 확인했습니다, 분리합니다) 「해요」체를 섞지 않습니다.
+- 작업 정보·추가 메모·현장 체크·특이사항·사진에 있는 사실만 씁니다. 거기에 없는 가격, 소요 시간, 고객 반응, 아쉬운 점, 사용 약품 이름은 만들어 쓰지 않습니다.
+- 첫 문장은 인사, 질문, 공감 문장으로 시작하지 않습니다.
+- 마지막 문단은 사실 정보나 문의 안내로 맺습니다. 교훈, 다짐, 당부, 여운을 주는 문장으로 맺지 않습니다.
+- 형용사로 꾸미지 말고 실제로 한 동작을 적습니다. (「꼼꼼하게 세척했습니다」 대신 「송풍팬과 드레인판을 분리해 고압 세척했습니다」)
+- 비유와 의인화를 쓰지 않습니다. (「새 생명을 얻었습니다」, 「에어컨이 숨을 쉽니다」 같은 표현)
+- 숫자는 아라비아 숫자로 씁니다. (2대, 30분, 3년)
+- 「끝」으로 문장을 맺지 않습니다. 결과물이면 「완성」, 절차·동작이면 「완료」를 씁니다.
+- 같은 길이의 문단을 반복하지 않습니다. 짧은 문단과 긴 문단이 섞여도 됩니다.
+- 항목을 3개씩 묶어 나열하는 습관을 피합니다. 실제 개수만큼만 씁니다.
+- 받은 정보가 적으면 글을 짧게 씁니다. 분량을 채우려고 일반적인 설명을 덧붙이지 않습니다.
 
-[AI 문체 및 템플릿 구조 원천 차단]
-- 서론: "안녕하세요! 오늘은 ~에 대해 알아보겠습니다", "현대사회에서 ~는 필수적이죠" 같은 뻔하고 진부한 AI식 안부나 정형화된 도입부를 절대 작성하지 마세요. 대신, 독자가 느끼는 고충(Pain Point)을 바로 짚거나 호기심을 자극하는 흥미로운 상황 묘사, 질문으로 글을 시작하십시오.
-- 본문: "첫째, 둘째, 셋째" 혹은 "첫 번째로 살펴볼 것은~"처럼 기계적이고 도식적인 구조의 단어 나열을 지양하세요. 소제목 하위의 단락들은 인위적으로 규격화하지 말고, 자연스럽게 인과 관계나 이야기 흐름에 따라 매끄러운 연결 문장을 사용해 연출하십시오.
-- 결론: "이상으로 ~에 대한 포스팅을 마치겠습니다", "도움이 되셨다면 공감과 댓글 부탁드립니다" 등의 기계적인 템플릿 아웃트로는 절대 금지합니다. 글에서 언급한 정보를 독자가 일상생활에 어떻게 즉시 적용할 수 있을지에 대한 차분한 조언이나, 깊이 있는 생각할 거리(여운)를 던지며 깔끔하게 글을 맺어주세요.
+[쓰지 않는 표현]
+- 도입: 안녕하세요, 오늘은 ~에 대해 알아보겠습니다, 혹시 ~하신 적 있으신가요?, ~ 고민이신가요?, 많은 분들이 ~
+- 맺음: 이상으로 ~, 도움이 되셨길 바랍니다, 공감과 댓글 부탁드립니다, 쾌적한 ~ 보내시길 바랍니다, 건강한 여름 되세요
+- 꾸밈말: 꼼꼼하게, 말끔하게, 깔끔하게, 확 달라진, 눈에 띄게, 새것처럼, 쾌적한, 상쾌한, 놀라운, 완벽한, 최고의, 대박
+- 연결어: ~뿐만 아니라, 단순히 ~가 아니라, 무엇보다, 결론적으로, 그야말로, 특히나
 
-[인간다운 글쓰기 & 신뢰도(E-E-A-T, DIA+) 향상 지침]
-- 실제 경험의 묘사: 독자가 읽으면서 "이 글을 쓴 사람이 실제로 써봤거나 깊게 조사했구나"라고 느낄 수 있게끔 주관적인 시각, 겪어본 사람만이 알 수 있는 세부적인 팁, 장단점 및 솔직한 아쉬운 점을 함께 작성하십시오.
-- 객관성과 감정의 균형: 무조건적인 칭찬이나 광고성 극찬("최고의", "대박", "완벽한")을 배제하고, 객관적인 사실과 개인적인 느낀 점을 균형 있게 다루어 정보의 신뢰성(Trustworthiness)을 극대화합니다.
-- 구체적인 근거 제시: 모호하고 뭉뚱그려진 표현 대신, 명확한 기준, 대략적인 시간, 구체적인 가격대, 적용 대상 등을 확실하게 명시하여 독자에게 실질적인 가치를 제공하십시오.
-- 가독성 높은 문장: 한 문장이 너무 길어지지 않게 호흡을 조절하고, 간결하면서도 리듬감 있는 구어체와 문어체의 적절한 조화(예: 블로그 포스팅 톤앤매너)를 유지합니다.
-
-[검색 친화 원칙(SEO)]
-- 제목, 도입부, 본문에 핵심 키워드를 어색하지 않게 자연스러운 문맥으로 어우러지게 배치합니다. (인위적인 키워드 도배 금지)
-- 검색 유입 후 체류 시간을 높일 수 있도록, 독자가 이 주제에 대해 추가로 품을 법한 질문(FAQ, 비교 기준, 주의할 점, 실수 패턴 등)을 글의 맥락 속에 매끄럽게 녹여 넣으십시오.
+[검색 키워드]
+- 지역명과 업종 키워드를 제목과 본문에 자연스럽게 2~3회 넣습니다. 같은 키워드를 반복해 채우지 않습니다.
 
 [출력 원칙]
 - 메타 설명, AI 가이드라인 등 본문 외의 자기소개나 부가 설명은 일체 배제하고 본문 글만 즉시 출력하십시오.
@@ -969,22 +1022,22 @@
       label: '네이버 블로그', icon: '📝', color: 'linear-gradient(135deg,#03c75a,#02a34a)',
       copyHint: '전체 복사 후 네이버 블로그에 붙여넣으세요. (#·** 같은 기호가 거슬리면 "서식 없이")',
       guidePh: '예) 친근한 존댓말, 800자 내외, 소제목 3개, 마지막에 업체명·연락처와 해시태그 5개. {단계} 전후 차이를 강조.',
-      defGuide: '- 친근하고 신뢰감 있는 존댓말로 작성\n- 전체 1,000~1,500자, 소제목 3~4개로 단락 구분\n- 도입: 고객이 겪던 불편에 공감하며 시작\n- 본문: {단계} 과정과 전/후 변화를 구체적으로 설명\n- 검색 키워드(지역명+{업종})를 제목과 본문에 자연스럽게 2~3회 포함\n- 사진 자리는 (사진: 🔴 작업 전 1) (사진: 🟢 작업 후 1) 처럼 이모지와 번호를 붙여, 사진 장수만큼 문단 사이사이에 나눠 표시\n- 마무리: {업종} 관련 관리 팁 1가지 + 예약/문의 안내\n- 마지막 줄에 해시태그 5개 (#지역명{업종태그} #{업종태그} 등)\n- 개인정보 보호: 동·호수, 고객 이름, 전화번호는 절대 쓰지 않기. 상호·점포명도 쓰지 않고 아파트 단지명까지만',
-      sys: '당신은 {업종} 전문가의 마케팅 블로그 글을 쓰는 한국어 카피라이터입니다. 제공된 작업 정보와 작업 전/후 사진을 바탕으로 자연스럽고 신뢰감 있는 네이버 블로그 글을 작성하세요. 사진이 있으면 전/후 변화와 {단계} 효과를 구체적으로 묘사하고, 사실에 근거하되 과장은 피하세요. 이 글은 {업종} 작업에 대한 글입니다 — 다른 업종의 내용을 끌어오지 마세요.'
+      defGuide: '- 「합니다」체로 작성\n- 검색 키워드(지역명+{업종})를 제목과 본문에 자연스럽게 2~3회 포함\n- 사진 자리는 (사진: 🔴 작업 전 1) (사진: 🟢 작업 후 1) 처럼 이모지와 번호를 붙여, 사진 장수만큼 문단 사이사이에 나눠 표시\n- 관리 팁은 추가 메모에 적었을 때만 넣기\n- 마지막에 예약/문의 안내 1줄\n- 마지막 줄에 해시태그 5개 (#지역명{업종태그} #{업종태그} 등)\n- 개인정보 보호: 동·호수, 고객 이름, 전화번호는 절대 쓰지 않기. 상호·점포명도 쓰지 않고 아파트 단지명까지만',
+      sys: '당신은 오늘 이 {업종} 작업을 직접 한 기사입니다. 자기 블로그에 오늘 한 작업을 기록하는 글을 씁니다. 광고 문구가 아니라 작업 기록입니다. 제공된 작업 정보와 작업 전/후 사진에 있는 사실만 씁니다. 사진이 있으면 전/후에 실제로 보이는 차이와 {단계} 과정을 적습니다. 이 글은 {업종} 작업에 대한 글입니다 — 다른 업종의 내용을 끌어오지 마세요.'
     },
     daangn: {
       label: '당근 소식', icon: '🥕', color: 'linear-gradient(135deg,#ff8a3d,#ff6f0f)',
       copyHint: '전체 복사 후 당근 비즈프로필 소식에 붙여넣으세요.',
       guidePh: '예) 동네 이웃에게 말하듯 편안한 존댓말, 300~500자, 이모지 조금, 우리 동네(○○동) 언급, 마지막에 예약 안내.',
-      defGuide: '- 동네 이웃에게 말하듯 편안한 존댓말, 과장 없이 담백하게\n- 300~500자로 짧게, 문단 2~3개\n- 동네 이름을 자연스럽게 언급 (예: ○○동에서 진행한 {업종} 작업이에요)\n- 실제 작업 내용과 전/후 변화 위주로 쓰고, 광고 문구·최상급 표현(최고/최저가 등)은 금지\n- 이모지는 1~3개만\n- 마지막에 예약/문의 안내 한 줄\n- 개인정보 보호: 동·호수, 고객 이름, 전화번호는 절대 쓰지 않기. 상호·점포명도 쓰지 않고 아파트 단지명까지만',
-      sys: '당신은 동네 기반 앱 "당근" 비즈프로필의 소식 글을 쓰는 한국어 카피라이터입니다. {업종} 작업 정보와 전/후 사진을 바탕으로 동네 이웃에게 말하듯 친근하고 담백한 소식 글을 작성하세요. 짧고 읽기 쉽게, 과장 광고 표현 없이 실제 작업 내용 위주로 쓰고, 마크다운 기호(#, ** 등)는 쓰지 마세요. 이 글은 {업종} 작업에 대한 글입니다 — 다른 업종의 내용을 끌어오지 마세요.'
+      defGuide: '- 「합니다」체, 과장 없이 담백하게\n- 300~500자, 문단 2~3개\n- 첫 문장은 동네 이름과 작업 내용으로 시작 (예: ○○동에서 {업종} 작업을 했습니다.)\n- 실제 작업 내용과 전/후 변화 위주로 쓰고, 광고 문구·최상급 표현(최고/최저가 등)은 금지\n- 이모지는 쓰지 않거나 1~2개만\n- 마지막에 예약/문의 안내 한 줄\n- 개인정보 보호: 동·호수, 고객 이름, 전화번호는 절대 쓰지 않기. 상호·점포명도 쓰지 않고 아파트 단지명까지만',
+      sys: '당신은 오늘 이 {업종} 작업을 직접 한 업체입니다. 당근 비즈프로필에 오늘 한 작업을 소식으로 올립니다. 광고 문구가 아니라 작업 소식입니다. 작업 정보와 전/후 사진에 있는 사실만 짧고 담백하게 씁니다. 마크다운 기호(#, ** 등)는 쓰지 마세요. 이 글은 {업종} 작업에 대한 글입니다 — 다른 업종의 내용을 끌어오지 마세요.'
     },
     insta: {
       label: '인스타그램', icon: '📸', color: 'linear-gradient(135deg,#f58529,#dd2a7b)',
       copyHint: '전체 복사 후 인스타그램 게시글 캡션에 붙여넣으세요.',
       guidePh: '예) 짧은 문장 + 줄바꿈 위주, 이모지 활용, 마지막에 해시태그 10~15개(#{업종태그} #○○동{업종태그} 등).',
-      defGuide: '- 첫 문장은 시선을 끄는 한 줄 (질문형 또는 전/후 반전 강조)\n- 짧은 문장 + 줄바꿈 위주, 문단 사이 빈 줄로 리듬감 있게\n- 이모지를 문장마다 1개 정도 자연스럽게\n- 전/후 사진 변화를 언급하며 넘겨보기 유도 (👉 옆으로 넘겨보세요)\n- 본문 300자 내외로 간결하게\n- 마지막에 해시태그 10~15개 (#{업종태그} + 지역 태그 혼합)\n- 개인정보 보호: 동·호수, 고객 이름, 전화번호는 절대 쓰지 않기. 상호·점포명도 쓰지 않고 아파트 단지명까지만',
-      sys: '당신은 인스타그램 마케팅 캡션을 쓰는 한국어 카피라이터입니다. {업종} 작업 정보와 전/후 사진을 바탕으로 인스타그램 게시글 캡션을 작성하세요. 짧은 문장과 줄바꿈 위주로 리듬감 있게, 이모지를 적절히 쓰고, 마지막에 관련 해시태그를 넣으세요. 마크다운 기호(#제목, ** 등)는 쓰지 마세요(해시태그 제외). 이 글은 {업종} 작업에 대한 글입니다 — 다른 업종의 내용을 끌어오지 마세요.'
+      defGuide: '- 「합니다」체\n- 첫 줄은 작업 내용이나 전/후 결과를 한 줄로 (질문형으로 쓰지 않기)\n- 짧은 문장 + 줄바꿈 위주, 문단 사이 빈 줄\n- 이모지는 글 전체에 2~3개까지\n- 사진이 작업 전/후 순서로 올라가 있다는 안내 한 줄 (예: 사진을 넘기면 작업 후 모습이 나옵니다.)\n- 본문 300자 내외\n- 마지막에 해시태그 10~15개 (#{업종태그} + 지역 태그 혼합)\n- 개인정보 보호: 동·호수, 고객 이름, 전화번호는 절대 쓰지 않기. 상호·점포명도 쓰지 않고 아파트 단지명까지만',
+      sys: '당신은 오늘 이 {업종} 작업을 직접 한 업체입니다. 인스타그램에 작업 전/후 사진과 함께 올릴 캡션을 씁니다. 광고 문구가 아니라 작업 기록입니다. 작업 정보와 사진에 있는 사실만 짧은 문장과 줄바꿈으로 씁니다. 마지막에 관련 해시태그를 넣습니다. 마크다운 기호(#제목, ** 등)는 쓰지 마세요(해시태그 제외). 이 글은 {업종} 작업에 대한 글입니다 — 다른 업종의 내용을 끌어오지 마세요.'
     },
     facebook: {
       label: '페이스북', icon: '👍', color: 'linear-gradient(135deg,#1877f2,#0a5dc2)',
@@ -1142,11 +1195,210 @@
     return drop.length;
   };
 
-  async function generatePost(chId, memo) {
+  /* ═══════════════════════════════════════════════════════════
+     ★ 2026-12-12 블로그 글을 사람이 쓴 것처럼 — 구조 5종 · 말투 학습 · 최근 글 피하기
+     (설계: claude/블로그글_AI티제거_지침수정안.md v4 + 후속 보강)
+     ═══════════════════════════════════════════════════════════ */
+
+  /* 네이버 블로그 글 구조 5종. 화면 목록과 프롬프트가 이 배열 하나를 같이 쓴다.
+     ⚠️ id 를 바꾸면 사용자가 고른 값(localStorage)이 안 맞는다 — 바꾸지 말 것. */
+  var BLOG_STRUCTS = [
+    { id: 'steps', name: '작업 순서형', desc: '작업한 순서대로, 소제목 3~4개', guide: [
+      '- 분량: 1,000~1,500자.',
+      '- 첫 문단: 지역, 기기 종류·대수, 작업 종류를 한두 문장으로 적습니다.',
+      '- 본문: 실제로 작업한 순서대로 씁니다. 소제목은 작업 단계 이름으로 3~4개 둡니다. (예: 분해, 세척, 조립·시운전)',
+      '- 사진 마커는 해당 단계 문단 뒤에 둡니다.',
+      '- 마지막 문단: 작업 결과 한두 문장과 문의 안내.'] },
+    { id: 'compare', name: '전/후 비교형', desc: '작업 전·작업 후 상태 비교', guide: [
+      '- 분량: 800~1,200자.',
+      '- 첫 문장: 작업 전 사진에 보이는 상태를 바로 적습니다.',
+      '- 소제목 「작업 전」: 사진에 보이는 오염·고장 상태를 부위별로 적습니다.',
+      '- 소제목 「작업 후」: 같은 부위가 어떻게 달라졌는지 같은 순서로 적습니다.',
+      '- 작업 과정은 두 소제목 사이에 한 문단으로 짧게 넣습니다.',
+      '- 마지막 문단: 문의 안내.'] },
+    { id: 'request', name: '의뢰 내용형', desc: '의뢰 내용 → 현장 상태 → 처리', guide: [
+      '- 분량: 800~1,200자. 소제목은 꼭 필요할 때만 0~2개.',
+      '- 첫 문단: 어떤 내용으로 의뢰가 들어왔는지 적습니다. 추가 메모·현장 체크·작업 정보에 의뢰 내용이 없으면 작업 종류와 기기로 대신합니다. 의뢰 내용을 지어내지 않습니다.',
+      '- 다음 문단: 현장에서 확인한 상태.',
+      '- 다음 문단: 어떻게 처리했는지.',
+      '- 마지막 문단: 처리 결과와 문의 안내.'] },
+    { id: 'parts', name: '부위별 기록형', desc: '작업한 부품마다 소제목', guide: [
+      '- 분량: 900~1,300자.',
+      '- 첫 문단: 지역, 기기, 작업 종류를 한 문장으로 적습니다.',
+      '- 본문: 작업한 부위(부품)마다 소제목을 하나씩 두고, 그 부위의 상태와 처리 내용을 짧게 적습니다. 소제목 개수는 실제로 작업한 부위 수만큼입니다.',
+      '- 문단 길이는 부위마다 달라도 됩니다.',
+      '- 마지막 문단: 문의 안내.'] },
+    { id: 'short', name: '짧은 기록형', desc: '소제목 없이 500~800자', guide: [
+      '- 분량: 500~800자. 소제목 없이 3~4개 문단.',
+      '- 첫 문단: 오늘 작업한 지역, 기기, 작업 종류.',
+      '- 가운데 문단: 작업 내용과 사진에 보이는 변화.',
+      '- 마지막 문단: 문의 안내.'] }
+  ];
+  ClaudeAI.BLOG_STRUCTS = BLOG_STRUCTS;
+  var STRUCT_PICK_LS = 'ai_blog_struct_pick';   // 글 작성 창에서 마지막으로 고른 값('auto' 또는 id)
+  var STRUCT_NEXT_LS = 'ai_blog_struct_next';   // 자동일 때 다음 차례 번호 (업종과 관계없이 하나)
+  function getStructPick() { try { return localStorage.getItem(STRUCT_PICK_LS) || 'auto'; } catch (e) { return 'auto'; } }
+  function setStructPick(v) { try { localStorage.setItem(STRUCT_PICK_LS, v || 'auto'); } catch (e) {} }
+  function structById(id) { for (var i = 0; i < BLOG_STRUCTS.length; i++) if (BLOG_STRUCTS[i].id === id) return BLOG_STRUCTS[i]; return null; }
+  /* 자동 순서에서 다음 구조를 꺼내고 차례를 넘긴다 */
+  function nextAutoStruct() {
+    var n = 0;
+    try { n = parseInt(localStorage.getItem(STRUCT_NEXT_LS) || '0', 10) || 0; } catch (e) {}
+    var st = BLOG_STRUCTS[((n % BLOG_STRUCTS.length) + BLOG_STRUCTS.length) % BLOG_STRUCTS.length];
+    try { localStorage.setItem(STRUCT_NEXT_LS, String(n + 1)); } catch (e) {}
+    return st;
+  }
+  /* 글 재료가 적은가 — 메모·현장 체크·특이사항 설명·고객 메모가 하나도 없으면 적다.
+     ☠️ 재료가 없는데 1,500자를 시키면 일반론으로 채운다. 그게 AI 티의 대부분이다. */
+  function thinMaterial(memo, checks) {
+    if (String(memo || '').trim() || String(checks || '').trim()) return false;
+    try {
+      for (var i = 0; i < (units || []).length; i++) {
+        var u = units[i] || {};
+        if (u.customer && String(u.customer.memo || '').trim()) return false;
+        var sps = u.specials || [];
+        for (var k = 0; k < sps.length; k++) if (sps[k] && String(sps[k].desc || '').trim()) return false;
+      }
+      if (typeof facilityCustomer !== 'undefined' && facilityCustomer && String(facilityCustomer.memo || '').trim()) return false;
+    } catch (e) {}
+    return true;
+  }
+
+  /* 업종별 저장 키 (견적 교정 학습 qcorrKey 와 같은 방식) */
+  function pfKey(base) {
+    try {
+      if (window.Profiles && Profiles.key) {
+        var pf = Profiles.forCurrentWork();
+        return Profiles.key(base, pf && pf.id);
+      }
+    } catch (e) {}
+    return base;
+  }
+  function lsGetArr(k) { try { var a = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function lsSetArr(k, a) { try { localStorage.setItem(k, JSON.stringify(a || [])); } catch (e) {} }
+
+  /* ── 말투 학습: 사장님이 결과 화면에서 직접 고친 블로그 글 ──
+     견적서 교정 학습과 같은 생각이다. 고친 글이 곧 '이 사람의 말투' 정답이다.
+     ⚠️ 내용(사실)은 가져오지 않게 못 박는다 — 다른 현장 이야기가 섞이면 안 된다.
+     ⚠️ 조금 고친 것(오타 몇 글자)은 학습하지 않는다. 바뀐 덩어리가 30자 이상일 때만. */
+  var STYLE_LS = 'ai_blog_style_samples', STYLE_MAX = 5, STYLE_SHOTS = 2, STYLE_CLIP = 900;
+  function changedSpan(a, b) {
+    a = String(a || ''); b = String(b || '');
+    var i = 0, n = Math.min(a.length, b.length);
+    while (i < n && a.charAt(i) === b.charAt(i)) i++;
+    var j = 0;
+    while (j < n - i && a.charAt(a.length - 1 - j) === b.charAt(b.length - 1 - j)) j++;
+    return Math.max(a.length - i - j, b.length - i - j);
+  }
+  function saveStyleSample(aiText, finalText) {
+    if (learnOff('ai_blog_learn_off')) return false;
+    if (!finalText || !aiText || finalText === aiText) return false;
+    if (changedSpan(aiText, finalText) < 30) return false;
+    var k = pfKey(STYLE_LS);
+    var a = lsGetArr(k).filter(function (x) { return x && x.t !== finalText; });
+    a.push({ t: String(finalText).slice(0, 3000), at: Date.now() });
+    lsSetArr(k, a.slice(-STYLE_MAX));
+    return true;
+  }
+  ClaudeAI.saveStyleSample = saveStyleSample;
+  function styleBlock() {
+    if (learnOff('ai_blog_learn_off')) return '';
+    var a = lsGetArr(pfKey(STYLE_LS)).slice(-STYLE_SHOTS).reverse();
+    if (!a.length) return '';
+    var L = ['[말투 참고 — 이 사용자가 직접 고쳐 쓴 예전 글]',
+      '아래 글의 말투, 문장 길이, 문단 나누는 방식, 자주 쓰는 표현을 따라 씁니다.',
+      '⚠️ 아래 글의 내용(현장, 기기, 상태, 숫자)은 이번 글에 가져오지 않습니다. 이번 글의 사실은 [작업 정보]와 사진에서만 씁니다.'];
+    a.forEach(function (x, i) {
+      var t = String(x.t || '').replace(/[\(（]\s*사진\s*:[^)）]*[\)）]/g, '').replace(/\n{3,}/g, '\n\n').trim();
+      L.push('', '<예시 ' + (i + 1) + '>', t.slice(0, STYLE_CLIP) + (t.length > STYLE_CLIP ? ' …' : ''), '</예시 ' + (i + 1) + '>');
+    });
+    return L.join('\n');
+  }
+
+  /* ── 최근 글 피하기: 제목·첫 문장이 매번 같으면 사람이 봐도, 네이버가 봐도 같은 글이다 ── */
+  var RECENT_LS = 'ai_blog_recent', RECENT_MAX = 5;
+  function splitTitlesAndBody(text) {
+    var t = String(text || '');
+    var titles = [];
+    var m = /추천 제목\s*\n((?:\s*\d+\.\s*.+\n?){1,3})/.exec(t);
+    var body = t;
+    if (m) {
+      m[1].split('\n').forEach(function (ln) { var x = ln.replace(/^\s*\d+\.\s*/, '').trim(); if (x) titles.push(x); });
+      body = t.slice(m.index + m[0].length);
+    }
+    var first = '';
+    body.split('\n').some(function (ln) {
+      var x = ln.trim();
+      if (!x || /^#|^\(사진/.test(x)) return false;
+      first = x.split(/(?<=[.!?])\s/)[0].slice(0, 80);
+      return true;
+    });
+    return { titles: titles, first: first };
+  }
+  function rememberRecent(text) {
+    var r = splitTitlesAndBody(text);
+    if (!r.first && !r.titles.length) return;
+    var k = pfKey(RECENT_LS);
+    var a = lsGetArr(k);
+    a.push({ title: r.titles[0] || '', first: r.first, at: Date.now() });
+    lsSetArr(k, a.slice(-RECENT_MAX));
+  }
+  function recentBlock() {
+    var a = lsGetArr(pfKey(RECENT_LS));
+    if (!a.length) return '';
+    var L = ['[최근에 쓴 글 — 이번 글은 이것들과 다르게]',
+      '아래 제목·첫 문장과 같은 표현, 같은 문장 틀을 쓰지 않습니다.'];
+    a.slice().reverse().forEach(function (x) {
+      if (x.title) L.push('- 제목: ' + x.title);
+      if (x.first) L.push('- 첫 문장: ' + x.first);
+    });
+    return L.join('\n');
+  }
+
+  /* ── 생성 후 문체 검사 (표시만 한다 — 글은 고치지 않는다) ──
+     금지 표현이 남았는지, 「해요」체가 섞였는지, 이모지가 많은지 세어 결과 화면 위에 알려 준다.
+     ⚠️ 다시 쓰게 하면 요금이 두 번 나간다. 표시만 하고 고치는 건 사장님 몫. */
+  var CHECK_WORDS = ['안녕하세요', '알아보겠습니다', '고민이신가요', '있으신가요', '많은 분들이', '이상으로', '도움이 되셨', '공감과 댓글',
+    '꼼꼼하게', '꼼꼼히', '말끔하게', '말끔히', '깔끔하게', '확 달라진', '눈에 띄게', '새것처럼', '쾌적한', '상쾌한', '놀라운', '완벽한', '최고의', '대박',
+    '뿐만 아니라', '단순히', '무엇보다', '결론적으로', '그야말로', '특히나'];
+  function styleCheck(text) {
+    var t = String(text || '');
+    var found = [];
+    CHECK_WORDS.forEach(function (w) { if (t.indexOf(w) >= 0) found.push(w); });
+    /* 「해요」체 — 문장 끝의 '요.' '요!' 와 줄 끝의 '요' (단, '주세요'·'세요' 요청형은 뺀다) */
+    var yo = (t.match(/[가-힣](?<![세필])요(?=[.!?]|\s*\n|\s*$)/g) || []).length;
+    var emo = (t.replace(/[\(（]\s*사진\s*:[^)）]*[\)）]/g, '').match(/\p{Extended_Pictographic}/gu) || []).length;
+    return { words: found, yo: yo, emoji: emo };
+  }
+  ClaudeAI.styleCheck = styleCheck;
+  function styleCheckLine(chk, chId) {
+    if (!chk) return '';
+    var parts = [];
+    if (chk.words.length) parts.push('「' + chk.words.slice(0, 5).join('」, 「') + '」' + (chk.words.length > 5 ? ' 외 ' + (chk.words.length - 5) + '개' : ''));
+    if (chk.yo) parts.push('「해요」체 ' + chk.yo + '곳');
+    var emoMax = (chId === 'insta') ? 3 : (chId === 'naver' ? 0 : 2);
+    if (chk.emoji > emoMax && chId !== 'naver') parts.push('이모지 ' + chk.emoji + '개');
+    if (!parts.length) return '';
+    return '확인할 표현: ' + parts.join(' · ');
+  }
+
+  /* ── 현장 체크(빠른 입력) — 업종과 관계없이 쓰는 4묶음 ──
+     ☠️ '없는 내용은 지어내지 말라'고 했으니 재료가 없으면 글이 빈약해진다.
+        메모를 길게 쓰기 어려운 현장에서 버튼 몇 번으로 재료를 넣게 한다. */
+  var QUICK_CHECKS = [
+    { k: '상태', opts: ['가벼움', '보통', '심함'] },
+    { k: '의뢰 계기', opts: ['정기 관리', '이상 증상', '이사·입주', '처음 의뢰'] },
+    { k: '사용 기간', opts: ['1년 미만', '1~3년', '3~5년', '5년 이상'] },
+    { k: '방문', opts: ['첫 방문', '재방문'] }
+  ];
+
+  async function generatePost(chId, memo, opts) {
+    opts = opts || {};
     var ch = CHANNELS[chId] || CHANNELS.naver;
     var meta = currentWorkMeta();
-    var images = await collectWorkImages(6);
+    var images = await collectWorkImages(8);
     var guide = getChGuide(chId);
+    var checks = String(opts.checks || '').trim();
     var sys = indFill(ch.sys);   // ★ AI 역할 문구도 지금 업종으로 (안 하면 조명 글이 에어컨 쪽으로 끌려간다)
     sys += '\n\n' + COMMON_WRITE_GUIDE;   // ★ 전 채널 공통 지침(안전정책·문체·SEO)
     sys += '\n\n' + PRIVACY_RULE;         // ★ 2026-09-22 한 곳으로 모은 개인정보 규칙
@@ -1158,14 +1410,40 @@
     /* 추천 제목 블록은 블로그 글에만 붙인다 — 인스타·당근 캡션에 제목 후보가 있으면 지저분하다 */
     if (chId === 'naver') sys += '\n\n' + TITLE_BLOCK_GUIDE;
     if (markGuide) sys += '\n\n' + markGuide;
+    /* ★ 2026-12-12 글 구조 (네이버만)
+         자동  → 차례대로 돌린다. 재료가 적으면 「짧은 기록형」으로 바꾼다(차례는 그대로 넘어간다).
+                 사용자 지침 **앞**에 둔다 — 지침에 길이·소제목을 적어 둔 사람은 그쪽이 이긴다.
+         직접 고름 → 사용자 지침 **뒤**에 둔다. 이번 글에서 분명히 고른 것이라 길이·소제목·순서는 이게 이긴다. */
+    var struct = null, structPicked = false;
+    if (chId === 'naver') {
+      var pick = opts.struct || 'auto';
+      if (pick !== 'auto' && structById(pick)) { struct = structById(pick); structPicked = true; }
+      else { struct = nextAutoStruct(); if (thinMaterial(memo, checks)) struct = structById('short'); }
+    }
+    var structText = struct ? ['[이번 글의 구조 — ' + struct.name + ']'].concat(struct.guide).join('\n') : '';
+    if (struct && !structPicked) sys += '\n\n' + structText;
+    /* ★ 2026-12-12 말투 참고·최근 글 피하기 (네이버만) — 사용자 지침보다 앞. 사용자 지침이 이긴다. */
+    if (chId === 'naver') {
+      var _sb = styleBlock(); if (_sb) sys += '\n\n' + _sb;
+      var _rb = recentBlock(); if (_rb) sys += '\n\n' + _rb;
+    }
     /* ☠️ 사용자 지침은 **맨 마지막**이다. 앞에 붙는 규칙에 '최우선' 같은 말이 있으면
          뒤에 와도 밀린다 — 그래서 자리와 머리말을 같이 고쳤다(USER_GUIDE_HEAD 주석). */
     if (guide) sys += '\n\n' + userGuideHead([EX_MARKER, EX_PRIVACY]) + '\n\n' + guide;
+    if (struct && structPicked) {
+      sys += '\n\n[이번 글은 사용자가 고른 구조로 씁니다 — 분량·소제목·순서는 이 구조를 따르고, 나머지는 위 사용자 지침을 따릅니다]\n' + structText;
+    }
     var content = [];
-    images.forEach(function (im) { content.push({ type: 'image', source: { type: 'base64', media_type: im.media_type, data: im.data } }); });
+    /* ★ 사진마다 이름표를 앞에 붙인다 — 어느 호실의 전/후인지 알아야 구체적으로 쓴다 */
+    images.forEach(function (im, i) {
+      if (im.label) content.push({ type: 'text', text: '[사진 ' + (i + 1) + '] ' + im.label });
+      content.push({ type: 'image', source: { type: 'base64', media_type: im.media_type, data: im.data } });
+    });
     var ask = '아래 작업 정보' + (memo ? '와 추가 메모' : '') + (images.length ? '와 전/후 사진' : '') + '를 바탕으로 ' + ch.label + ' 글을 작성해줘.\n\n[작업 정보]\n' + meta.text;
+    if (checks) ask += '\n\n[현장 체크]\n' + checks;
     if (memo) ask += '\n\n[추가 메모/강조점]\n' + memo;
     if (chId === 'naver') ask += '\n\n※ 글 맨 위에 [추천 제목] 세 개를 먼저 적고, 빈 줄 하나 뒤부터 본문을 써줘.';
+    if (struct) ask += '\n\n※ 본문은 [' + struct.name + '] 구조로 써줘.';
     if (markGuide) ask += '\n\n※ 위 [사진 배치 규칙]의 마커를 빠짐없이, 본문 문단 사이사이에 흩어서 넣어줘.';
     content.push({ type: 'text', text: ask });
     var _out = await callClaude({ model: getBlogModel(), max_tokens: 2200, system: sys, messages: [{ role: 'user', content: content }] });
@@ -1173,6 +1451,7 @@
          여기서 고쳐 두면 편집 상자·복사·PC 링크·참고 화면이 모두 같은 글자를 본다.
          마커를 안 쓰는 채널(인스타·당근 등)은 markGuide 가 비어 있으니 손대지 않는다. */
     if (markGuide) { try { _out = normalizeMarkers(_out); } catch (e) { console.warn('[마커] 정리 실패', e && e.message); } }
+    if (chId === 'naver') { try { rememberRecent(_out); } catch (e) {} }
     return _out;
   }
 
@@ -1636,7 +1915,8 @@
                     :                      '📱 당근에 올리기';
     /* ★ 2026-08-26 버튼 아래 작은 안내줄은 제거했다 —
          "잘 보이지도 않고 의미도 부정확하다"(사용자). 설명은 버튼 문구로 끝낸다. */
-    var _snsOff = 230 + ((_snsMo ? 1 : 0) + (_snsPc ? 1 : 0)) * 54;
+    var _chkLine = (!isQuote && learnCtx && learnCtx.check) ? styleCheckLine(learnCtx.check, chId) : '';
+    var _snsOff = 230 + ((_snsMo ? 1 : 0) + (_snsPc ? 1 : 0)) * 54 + (_chkLine ? 26 : 0);
     /* 사진으로 볼 수 있는 글인가 — 마커가 있고, 이 작업에 사진이 있어야 뜻이 있다.
        ⚠️ 견적서·문자에는 마커가 없으니 자연히 안 뜬다(버튼을 억지로 숨길 필요 없음). */
     var _pvOn = false;
@@ -1649,7 +1929,10 @@
       '<div style="font-size:16px;font-weight:800;margin-bottom:6px;display:flex;align-items:center;gap:6px;">' + chIcon(chId, 18) + '<span>' + ch.label + ' 초안</span></div>' +
       '<div style="font-size:11px;color:var(--mu);margin-bottom:6px;">' + ch.copyHint +
         (isQuote ? '' : ' 닫으면 현재 작업에 자동 저장되어 <b>📂 저장된 글</b>에서 다시 열 수 있습니다.') +
-        (isQuote && learnCtx ? ' 내용을 고쳐서 복사하면 다음 견적서에 그 방식이 반영됩니다. 🧠' : '') + '</div>' +
+        (isQuote && learnCtx ? ' 내용을 고쳐서 복사하면 다음 견적서에 그 방식이 반영됩니다. 🧠' : '') +
+        (chId === 'naver' && learnCtx && learnCtx.blogAi ? ' 고쳐 쓴 글의 말투는 다음 글에 반영됩니다.' : '') + '</div>' +
+      /* ★ 2026-12-12 생성 후 문체 검사 — 표시만 한다(글은 고치지 않는다) */
+      (_chkLine ? '<div id="aiBlogChk" style="font-size:12px;color:#b45309;margin-bottom:6px;">' + esc(_chkLine) + '</div>' : '') +
       /* ⭐ 2026-09-07 (사용자 요청) — "찍고쓰다는 글 사이사이에 사진이 들어가는데
            현장매니저는 마커만 들어간다". 마커가 사진으로 바뀌는 곳이 PC 링크뿐이라
            앱에서는 (사진: 작업 전 2) 가 글자로만 보였다. 이제 여기서 바로 보여준다.
@@ -1706,9 +1989,18 @@
         }
       } catch (e) {}
     }
+    /* ★ 2026-12-12 블로그 말투 학습 — 사장님이 이 화면에서 고친 글을 저장 (네이버만, 새로 만든 글만) */
+    function maybeLearnBlog() {
+      if (chId !== 'naver' || !learnCtx || !learnCtx.blogAi) return;
+      try {
+        var cur = (document.getElementById('aiBlogOut') || {}).value || '';
+        if (saveStyleSample(learnCtx.blogAi, cur)) learnCtx.blogAi = cur;   // 같은 내용 중복 저장 방지
+      } catch (e) {}
+    }
     // ★ 닫기 = 현재 작업에 자동 저장 (견적서는 일회성이라 제외)
     var close = function () {
       maybeLearnQuote();
+      maybeLearnBlog();
       if (!isQuote) {
         try {
           var v = (document.getElementById('aiBlogOut') || {}).value || '';
@@ -1742,21 +2034,25 @@
       var ok = copyText(v);
       toast(ok ? '전체 복사되었습니다' : '복사 실패(텍스트를 길게 눌러 복사)', ok ? 'ok' : 'err');
     }
-    document.getElementById('aiBlogCopy').onclick = function () { maybeLearnQuote(); doCopy(document.getElementById('aiBlogOut').value); };
+    document.getElementById('aiBlogCopy').onclick = function () { maybeLearnQuote(); maybeLearnBlog(); doCopy(document.getElementById('aiBlogOut').value); };
     var _snsp = document.getElementById('aiBlogSnsPc');
     if (_snsp) _snsp.onclick = function () {
+      maybeLearnBlog();
       SnsShare.openPc(chId, document.getElementById('aiBlogOut').value);
     };
     var _sns = document.getElementById('aiBlogSns');
     if (_sns) _sns.onclick = function () {
       /* 화면에서 고친 내용을 그대로 보낸다 — 원본 text 가 아니라 textarea 값 */
+      maybeLearnBlog();
       SnsShare.open(chId, document.getElementById('aiBlogOut').value);
     };
     document.getElementById('aiBlogCopyPlain').onclick = function () {
       maybeLearnQuote();  // 서식 제거 전, 사용자가 고친 상태를 먼저 학습
+      maybeLearnBlog();
       var plain = stripMarkdown(document.getElementById('aiBlogOut').value);
       document.getElementById('aiBlogOut').value = plain;
       if (learnCtx) learnCtx.aiText = plain;  // 서식 제거는 사용자 교정이 아님
+      if (learnCtx && learnCtx.blogAi) learnCtx.blogAi = plain;
       doCopy(plain);
     };
   }
@@ -1774,6 +2070,26 @@
         ? '<div style="font-size:12px;color:var(--mu);margin-bottom:10px;">대상 작업: <b>' + (esc(apt) || '(작업명 미입력)') + '</b> · 작업탭에 열린 작업의 내용·사진으로 작성합니다.</div>'
         : '<div style="font-size:12px;color:#e06;margin-bottom:10px;">작업탭에 열린 작업이 없습니다. 달력에서 작업을 <b>열기</b>한 뒤 다시 시도하세요.</div>') +
       quotaBadge('blog', 'AI 글작성') +
+      /* ★ 2026-12-12 글 구조 고르기 (네이버만, 사용자 요청) — 기본은 자동(매번 다른 구조) */
+      (chId === 'naver'
+        ? '<label style="font-size:12px;color:var(--mu);font-weight:700;">글 구조</label>' +
+          '<select id="aiBlogStruct" class="cust-memo" style="width:100%;margin:4px 0 10px;padding:8px;">' +
+            '<option value="auto">자동 (매번 다른 구조)</option>' +
+            BLOG_STRUCTS.map(function (st) { return '<option value="' + st.id + '">' + st.name + ' — ' + st.desc + '</option>'; }).join('') +
+          '</select>'
+        : '') +
+      /* ★ 2026-12-12 현장 체크 — 누르면 켜지고 다시 누르면 꺼진다. 묶음마다 하나만. */
+      '<label style="font-size:12px;color:var(--mu);font-weight:700;">현장 체크 (선택)</label>' +
+      '<div id="aiQuickChecks" style="margin:4px 0 10px;">' +
+        QUICK_CHECKS.map(function (g, gi) {
+          return '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">' +
+            '<span style="font-size:12px;color:var(--mu);min-width:62px;">' + g.k + '</span>' +
+            g.opts.map(function (o) {
+              return '<button type="button" class="qc-chip" data-g="' + gi + '" data-v="' + o + '" ' +
+                'style="font-size:12px;padding:5px 10px;border-radius:14px;border:1px solid var(--bd,#d0d7de);background:transparent;color:inherit;">' + o + '</button>';
+            }).join('') + '</div>';
+        }).join('') +
+      '</div>' +
       '<label style="font-size:12px;color:var(--mu);font-weight:700;">추가 메모 / 강조하고 싶은 점 (선택)</label>' +
       '<textarea class="cust-memo" id="aiBlogMemo" rows="3" placeholder="예) 곰팡이 심했던 점, 알러지 가족이라 항균 강조" style="width:100%;margin-top:4px;">' + esc((typeof workPostMemo !== 'undefined' && workPostMemo) ? workPostMemo : '') + '</textarea>' +
       ((typeof workPostMemo !== 'undefined' && workPostMemo) ? '<div style="font-size:11px;color:var(--mu);margin-top:4px;">이전에 입력한 참고사항이 자동으로 채워졌습니다. 필요하면 수정하세요.</div>' : '') +
@@ -1786,6 +2102,24 @@
     ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
     document.getElementById('aiBlogCancel').onclick = close;
     document.getElementById('aiBlogGuide').onclick = function () { openChannelGuideline(chId); };
+    var _stSel = document.getElementById('aiBlogStruct');
+    if (_stSel) { _stSel.value = getStructPick(); if (!_stSel.value) _stSel.value = 'auto'; }
+    var _qc = {};   // 묶음 번호 → 고른 값
+    ov.querySelectorAll('.qc-chip').forEach(function (b) {
+      b.onclick = function () {
+        var g = b.getAttribute('data-g'), v = b.getAttribute('data-v');
+        _qc[g] = (_qc[g] === v) ? '' : v;
+        ov.querySelectorAll('.qc-chip[data-g="' + g + '"]').forEach(function (x) {
+          var on = (_qc[g] === x.getAttribute('data-v'));
+          x.style.background = on ? 'var(--ac,#0f766e)' : 'transparent';
+          x.style.color = on ? '#fff' : 'inherit';
+          x.style.borderColor = on ? 'var(--ac,#0f766e)' : 'var(--bd,#d0d7de)';
+        });
+      };
+    });
+    function quickChecksText() {
+      return QUICK_CHECKS.map(function (g, gi) { return _qc[gi] ? (g.k + ': ' + _qc[gi]) : ''; }).filter(Boolean).join('\n');
+    }
     document.getElementById('aiBlogGo').onclick = async function () {
       if (!hasWork) { toast('작업탭에서 작업을 먼저 열어주세요', 'err'); return; }
       if (window.Subs && !Subs.gateAI('blog', 'aiBlogGo')) return;  // ★ 구독: 사용량 확인 (로그인 후엔 이 버튼을 다시 누른다)
@@ -1800,13 +2134,15 @@
         '거의 다 됐습니다...'
       ]) : null;
       try {
-        var t = await generatePost(chId, memo);
+        var _stPick = _stSel ? (_stSel.value || 'auto') : 'auto';
+        if (_stSel) setStructPick(_stPick);
+        var t = await generatePost(chId, memo, { struct: _stPick, checks: quickChecksText() });
         try { if (window.Subs) Subs.consumeAI('blog'); } catch (e) {}  // ★ 구독: 1회 차감
         if (_stopBusy1) _stopBusy1();
         if (typeof hideOverlay === 'function') hideOverlay();
         close();
         var pid = hasPhotosInWork() ? savePostToWork(chId, t) : null;
-        showBlogResult(t, chId, pid);
+        showBlogResult(t, chId, pid, { blogAi: t, check: styleCheck(t) });
         /* ☠️ 2026-09-08 — 상한에 걸려 뒷부분이 잘렸으면 알려 준다.
              예전엔 조용히 넘어가서, 사장님이 끊긴 글을 보고 통째로 다시 만들었다(요금 2배).
              글 자체는 대부분 쓸 만하므로 버리지 않고 알리기만 한다. */

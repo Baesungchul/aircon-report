@@ -11,6 +11,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(GallerySaverPlugin.class);
         // Register SAF folder-restore plugin (백업 폴더 직접 선택 복원)
         registerPlugin(BackupFolderPlugin.class);
+        // Register screen rotation lock/unlock (앱 내장 카메라의 회전 고정 해제 버튼)
+        registerPlugin(ScreenRotationPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

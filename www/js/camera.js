@@ -8,6 +8,9 @@
    - 두 손가락으로 확대·축소. 기기가 광학/센서 줌을 지원하면 그것을 쓰고(화질 유지),
      지원하지 않으면 화면 가운데를 잘라 키우는 디지털 줌으로 동작한다
    - 미리보기와 저장 사진 왼쪽 아래에 촬영 날짜·시간을 표시한다
+   - 닫기 버튼 아래 「세로 고정」 버튼을 누르면 회전 고정이 풀려 가로로 돌려 찍을 수 있다.
+     카메라를 닫으면 항상 세로 고정으로 돌아간다 (나머지 화면은 세로 레이아웃만 있음).
+     네이티브 플러그인 ScreenRotation 이 없는 옛 빌드에서는 버튼을 숨긴다.
 ═══════════════════════════════ */
 (function () {
   let stream = null;
@@ -28,6 +31,35 @@
   let zoomApplyPending = false;
   let pinch = null;        // { d0, z0 } 두 손가락 시작 거리·시작 배율
   let clockTimer = null;
+  let rotUnlocked = false; // 화면 회전 고정 해제 상태
+
+  // ★ 화면 회전 고정/해제 — 매니페스트의 세로 고정은 웹에서 못 풀어서 네이티브 플러그인을 쓴다
+  function rotPlugin() {
+    try { return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenRotation) || null; }
+    catch (e) { return null; }
+  }
+  function updateRotBtn() {
+    var b = overlayEl && overlayEl.querySelector('#camRot');
+    if (!b) return;
+    b.style.display = rotPlugin() ? 'flex' : 'none';
+    var ic = b.querySelector('#camRotIc'), tx = b.querySelector('#camRotTx');
+    if (ic) { ic.textContent = rotUnlocked ? '🔓' : '🔒'; ic.style.background = rotUnlocked ? 'rgba(15,118,110,.85)' : 'rgba(0,0,0,.5)'; }
+    if (tx) tx.textContent = rotUnlocked ? '회전 허용' : '세로 고정';
+  }
+  function setRotation(unlock) {
+    var p = rotPlugin();
+    rotUnlocked = !!unlock && !!p;
+    updateRotBtn();
+    if (!p) return;
+    try { p.setLocked({ locked: !rotUnlocked }).catch(function () {}); } catch (e) {}
+    if (!rotUnlocked && typeof lockPortrait === 'function') lockPortrait();
+  }
+  function toggleRotation() {
+    setRotation(!rotUnlocked);
+    if (typeof showToast === 'function') {
+      showToast(rotUnlocked ? '화면 회전이 허용되었습니다. 카메라를 닫으면 세로 고정으로 돌아갑니다.' : '세로 화면으로 고정되었습니다.');
+    }
+  }
 
   // ★ 촬영 날짜·시간 문자열 — 삼성 기본 카메라 워터마크와 같은 형식
   //   예: 2026년 12월 17일 오전 12:19  (12시간제, 초 없음, 자정·정오는 12시)
@@ -222,11 +254,19 @@
       'position:fixed;inset:0;z-index:99999;background:#000;display:none;' +
       'flex-direction:column;align-items:center;justify-content:center;';
     overlayEl.innerHTML =
+      /* 가로로 돌렸을 때: 미리보기는 화면 높이에 맞추고, 셔터는 오른쪽 세로 막대로 */
+      '<style>' +
+        '@media (orientation: landscape) {' +
+          '#camOverlay #camStage{width:min(calc(100vw - 130px), calc(100vh * 4 / 3)) !important;max-width:none !important;margin-right:120px;}' +
+          '#camOverlay #camBar{left:auto !important;top:0 !important;width:120px !important;height:auto !important;}' +
+          '#camOverlay #camRatio{display:none;}' +
+        '}' +
+      '</style>' +
       '<div id="camStage" style="position:relative;width:100%;max-width:560px;aspect-ratio:4/3;' +
         'background:#000;overflow:hidden;display:flex;align-items:center;justify-content:center;touch-action:none;">' +
         '<video id="camVideo" playsinline autoplay muted ' +
           'style="width:100%;height:100%;object-fit:cover;"></video>' +
-        '<div style="position:absolute;top:10px;left:0;right:0;text-align:center;color:#fff;' +
+        '<div id="camRatio" style="position:absolute;top:10px;left:0;right:0;text-align:center;color:#fff;' +
           'font-size:13px;text-shadow:0 1px 3px #000;pointer-events:none;">가로 4:3 고정</div>' +
         '<div id="camZoom" style="position:absolute;right:10px;bottom:8px;color:#fff;font-size:13px;font-weight:700;' +
           'background:rgba(0,0,0,.45);border-radius:10px;padding:2px 8px;pointer-events:none;">1.0x</div>' +
@@ -237,6 +277,14 @@
         '<button id="camClose" type="button" style="width:44px;height:44px;border:none;border-radius:50%;' +
           'background:rgba(0,0,0,.5);color:#fff;font-size:20px;">✕</button>' +
       '</div>' +
+      /* 회전 고정/해제 — 닫기 버튼 바로 아래 검은 여백. 미리보기·셔터 막대 배치는 건드리지 않는다.
+         가로일 때 왼쪽 여백(약 80px)에도 들어가게 폭 56px 이하로 */
+      '<button id="camRot" type="button" style="position:absolute;top:70px;left:8px;width:56px;padding:0;' +
+        'border:none;background:transparent;color:#fff;display:flex;flex-direction:column;align-items:center;gap:3px;">' +
+        '<span id="camRotIc" style="width:44px;height:44px;border-radius:50%;background:rgba(0,0,0,.5);' +
+          'display:flex;align-items:center;justify-content:center;font-size:20px;">🔒</span>' +
+        '<span id="camRotTx" style="font-size:11px;font-weight:700;white-space:nowrap;">세로 고정</span>' +
+      '</button>' +
       '<div style="position:absolute;top:14px;right:14px;">' +
         '<button id="camFlip" type="button" style="width:44px;height:44px;border:none;border-radius:50%;' +
           'background:rgba(0,0,0,.5);color:#fff;font-size:20px;">🔄</button>' +
@@ -245,10 +293,11 @@
         '<button id="camRes" type="button" style="pointer-events:auto;height:34px;padding:0 16px;border:none;border-radius:17px;' +
           'background:rgba(0,0,0,.5);color:#fff;font-size:13px;font-weight:700;">📐 표준</button>' +
       '</div>' +
-      '<div style="position:absolute;bottom:0;left:0;right:0;height:120px;display:flex;' +
+      '<div id="camBar" style="position:absolute;bottom:0;left:0;right:0;height:120px;display:flex;' +
         'align-items:center;justify-content:center;background:rgba(0,0,0,.35);">' +
         '<button id="camShot" type="button" style="width:72px;height:72px;border-radius:50%;' +
           'border:5px solid #fff;background:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.3);"></button>' +
+
       '</div>';
     document.body.appendChild(overlayEl);
 
@@ -257,6 +306,7 @@
     overlayEl.querySelector('#camClose').addEventListener('click', close);
     overlayEl.querySelector('#camFlip').addEventListener('click', flip);
     overlayEl.querySelector('#camRes').addEventListener('click', openResMenu);
+    overlayEl.querySelector('#camRot').addEventListener('click', toggleRotation);
     // 두 손가락 확대·축소 (화면 전체에서 받음 — 미리보기 밖에서 벌려도 동작)
     overlayEl.addEventListener('touchstart', onTouchStart, { passive: false });
     overlayEl.addEventListener('touchmove', onTouchMove, { passive: false });
@@ -348,6 +398,7 @@
   function close() {
     stopStream();
     stopClock();
+    if (rotUnlocked) setRotation(false);  // ★ 카메라를 닫으면 항상 세로 고정으로
     pinch = null;
     closeResMenu();
     if (overlayEl) overlayEl.style.display = 'none';
@@ -377,6 +428,8 @@
     capturing = false;
     ensureDom();
     updateResBtn();  // 현재 해상도 라벨 표시
+    rotUnlocked = false;
+    updateRotBtn();  // 열 때는 항상 세로 고정 상태
     overlayEl.style.display = 'flex';
     startClock();
     startStream();

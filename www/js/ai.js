@@ -2090,7 +2090,12 @@
             g.opts.map(function (o) {
               return '<button type="button" class="qc-chip" data-g="' + gi + '" data-v="' + o + '" ' +
                 'style="font-size:12px;padding:5px 10px;border-radius:14px;border:1px solid var(--bd,#d0d7de);background:transparent;color:inherit;">' + o + '</button>';
-            }).join('') + '</div>';
+            }).join('') +
+            /* ★ 2026-12-12 직접 입력 (사용자 요청) — 버튼에 없는 값은 이 칸에 적는다.
+                 칸에 글자가 있으면 그 묶음의 버튼 선택은 꺼진다(묶음마다 값은 하나). */
+            '<input type="text" class="qc-text" data-g="' + gi + '" maxlength="40" placeholder="직접 입력" ' +
+              'style="font-size:12px;padding:5px 10px;border-radius:14px;border:1px solid var(--bd,#d0d7de);background:transparent;color:inherit;width:92px;">' +
+            '</div>';
         }).join('') +
       '</div>' +
       '<label style="font-size:12px;color:var(--mu);font-weight:700;">추가 메모 / 강조하고 싶은 점 (선택)</label>' +
@@ -2107,17 +2112,31 @@
     document.getElementById('aiBlogGuide').onclick = function () { openChannelGuideline(chId); };
     var _stSel = document.getElementById('aiBlogStruct');
     if (_stSel) { _stSel.value = getStructPick(); if (!_stSel.value) _stSel.value = 'auto'; }
-    var _qc = {};   // 묶음 번호 → 고른 값
+    var _qc = {};   // 묶음 번호 → 고른 값 (버튼 또는 직접 입력)
+    function paintQc(g) {
+      ov.querySelectorAll('.qc-chip[data-g="' + g + '"]').forEach(function (x) {
+        var on = (_qc[g] === x.getAttribute('data-v'));
+        x.style.background = on ? 'var(--ac,#0f766e)' : 'transparent';
+        x.style.color = on ? '#fff' : 'inherit';
+        x.style.borderColor = on ? 'var(--ac,#0f766e)' : 'var(--bd,#d0d7de)';
+      });
+      var inp = ov.querySelector('.qc-text[data-g="' + g + '"]');
+      if (inp) inp.style.borderColor = (inp.value.trim() && _qc[g] === inp.value.trim()) ? 'var(--ac,#0f766e)' : 'var(--bd,#d0d7de)';
+    }
     ov.querySelectorAll('.qc-chip').forEach(function (b) {
       b.onclick = function () {
         var g = b.getAttribute('data-g'), v = b.getAttribute('data-v');
         _qc[g] = (_qc[g] === v) ? '' : v;
-        ov.querySelectorAll('.qc-chip[data-g="' + g + '"]').forEach(function (x) {
-          var on = (_qc[g] === x.getAttribute('data-v'));
-          x.style.background = on ? 'var(--ac,#0f766e)' : 'transparent';
-          x.style.color = on ? '#fff' : 'inherit';
-          x.style.borderColor = on ? 'var(--ac,#0f766e)' : 'var(--bd,#d0d7de)';
-        });
+        var inp = ov.querySelector('.qc-text[data-g="' + g + '"]');
+        if (inp && _qc[g]) inp.value = '';   // 버튼을 고르면 직접 입력은 비운다
+        paintQc(g);
+      };
+    });
+    ov.querySelectorAll('.qc-text').forEach(function (inp) {
+      inp.oninput = function () {
+        var g = inp.getAttribute('data-g');
+        _qc[g] = inp.value.trim();
+        paintQc(g);
       };
     });
     function quickChecksText() {

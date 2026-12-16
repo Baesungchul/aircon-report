@@ -619,49 +619,91 @@
     var d = (typeof px === 'string') ? px : (px && (px.dataUrl || px.thumbDataUrl));
     return (d && d.indexOf('data:image') === 0) ? d : '';
   }
-  async function collectWorkImages(maxN) {
-    maxN = maxN || 8;
-    var picks = [];   // { url, label }
+  /* ★★ 2026-12-13 사진 ↔ 마커 짝 맞추기 (사용자 신고)
+       "설명에 아래 사진이 마무리된 전경이라고 되어 있는데 사진은 세척 후 사진이야"
+       ☠️ 원인 두 가지:
+          ① 본문 마커 (사진: 🟢 작업 후 2) 의 번호는 **작업 전체에서 그 종류의 2번째 사진**이다
+             (preview.js collect 순서: 호실 순서대로 전 → 후 → 특이사항). 그런데 AI 에게 보낸 사진
+             이름표는 「거실 · 작업 후 2/5」(호실 안 번호)라, AI 는 어느 사진이 어느 마커인지 몰랐다.
+          ② 마커는 최대 12개인데 사진은 8장만 보냈다. 못 본 마커 자리에서 AI 가
+             "작업이 끝난 뒤 본체 외관 전경" 같은 내용을 지어냈다.
+       → 사진마다 「이 사진 = (사진: 🟢 작업 후 2) 자리」를 이름표에 적는다.
+         마커가 있는 사진을 먼저 보내고, 보내지 못한 마커는 목록으로 알려 "추측하지 말 것"을 붙인다.
+       ⚠️ 번호 매기는 순서를 preview.js collect() 와 반드시 같게 유지할 것. */
+  function _pxUrl(px) {
+    var d = (typeof px === 'string') ? px : (px && (px.dataUrl || px.thumbDataUrl));
+    return (d && d.indexOf('data:image') === 0) ? d : '';
+  }
+  var _KIND_TX = { before: '작업 전', after: '작업 후', special: '특이사항' };
+  function markerOf(kind, n) { return '(사진: ' + MARK_EMO[kind] + ' ' + _KIND_TX[kind] + ' ' + n + ')'; }
+  /* 작업의 모든 사진을 preview.js 와 같은 순서로 늘어놓고, 마커 번호를 붙인다 */
+  function photoListWithMarkers(counts) {
+    var all = [], seen = { before: 0, after: 0, special: 0 };
     try {
-      if (typeof units === 'undefined' || !units) return [];
-      var lanes = [];
-      units.forEach(function (u, ui) {
+      (units || []).forEach(function (u, ui) {
         if (!u) return;
         var nm = String(u.name || ('작업 ' + (ui + 1)));
-        var mk = function (arr, kind) {
-          var ok = (arr || []).map(function (px, i) { return { url: _pxUrl(px), i: i }; }).filter(function (x) { return x.url; });
-          /* 처음 것 → 마지막 것 → 가운데 순서 — 두 장만 뽑혀도 과정의 앞뒤가 보이게 */
-          var ord = [];
-          if (ok.length) ord.push(ok[0]);
-          if (ok.length > 1) ord.push(ok[ok.length - 1]);
-          for (var k = 1; k < ok.length - 1; k++) ord.push(ok[k]);
-          return ord.map(function (x) { return { url: x.url, label: nm + ' · ' + kind + ' ' + (x.i + 1) + '/' + (arr || []).length }; });
+        var push = function (px, kind, label) {
+          seen[kind]++;
+          var n = seen[kind];
+          all.push({ url: _pxUrl(px), kind: kind, unit: ui, label: label,
+                     marker: (counts && n <= (counts[kind] || 0)) ? markerOf(kind, n) : '' });
         };
-        var sp = [];
+        (u.before || []).forEach(function (px, i, arr) { push(px, 'before', nm + ' · 작업 전 ' + (i + 1) + '/' + arr.length); });
+        (u.after || []).forEach(function (px, i, arr) { push(px, 'after', nm + ' · 작업 후 ' + (i + 1) + '/' + arr.length); });
         (u.specials || []).forEach(function (s0) {
           if (!s0) return;
           var d = String(s0.desc || '').trim();
-          ((s0.photos) || []).forEach(function (px) {
-            var url = _pxUrl(px);
-            if (url) sp.push({ url: url, label: nm + ' · 특이사항' + (d ? ' — ' + d.slice(0, 40) : '') });
-          });
+          ((s0.photos) || []).forEach(function (px) { push(px, 'special', nm + ' · 특이사항' + (d ? ' — ' + d.slice(0, 40) : '')); });
         });
-        lanes.push(mk(u.before, '작업 전'), mk(u.after, '작업 후'), sp);
       });
-      /* 줄마다 한 장씩 돌아가며 — 한 호실·한 종류가 자리를 다 먹지 않게 */
+    } catch (e) {}
+    return all;
+  }
+  /* counts: 마커 개수 {before, after, special} — 블로그(마커 있음)일 때만. 없으면 예전처럼 고르게. */
+  async function collectWorkImages(maxN, counts) {
+    maxN = maxN || 8;
+    var all = photoListWithMarkers(counts);
+    /* 호실·종류별 줄을 만들고, 줄 안은 처음 것 → 마지막 것 → 가운데 순서 */
+    function lanesOf(items) {
+      var map = {}, keys = [];
+      items.forEach(function (x) {
+        var k = x.unit + '|' + x.kind;
+        if (!map[k]) { map[k] = []; keys.push(k); }
+        map[k].push(x);
+      });
+      return keys.map(function (k) {
+        var ok = map[k], ord = [];
+        if (ok.length) ord.push(ok[0]);
+        if (ok.length > 1) ord.push(ok[ok.length - 1]);
+        for (var i = 1; i < ok.length - 1; i++) ord.push(ok[i]);
+        return ord;
+      });
+    }
+    function roundRobin(lanes, out) {
       var more = true;
-      for (var r = 0; more && picks.length < maxN; r++) {
+      for (var r = 0; more && out.length < maxN; r++) {
         more = false;
-        for (var li = 0; li < lanes.length && picks.length < maxN; li++) {
-          if (lanes[li][r]) { picks.push(lanes[li][r]); more = true; }
+        for (var li = 0; li < lanes.length && out.length < maxN; li++) {
+          if (lanes[li][r]) { out.push(lanes[li][r]); more = true; }
         }
       }
-    } catch (e) {}
+    }
+    var withUrl = all.filter(function (x) { return x.url; });
+    var picks = [];
+    /* 마커가 있는 사진 먼저 — AI 가 설명을 쓰는 자리는 그 사진들이다 */
+    roundRobin(lanesOf(withUrl.filter(function (x) { return x.marker; })), picks);
+    roundRobin(lanesOf(withUrl.filter(function (x) { return !x.marker; })), picks);
     var out = [];
     for (var j = 0; j < picks.length; j++) {
       var im = await dataUrlToResizedBase64(picks[j].url, 1024);
-      if (im) { im.label = picks[j].label; out.push(im); }
+      if (im) { im.label = picks[j].label; im.marker = picks[j].marker; out.push(im); }
     }
+    /* 보내지 못한 마커 — AI 가 내용을 지어내지 않게 따로 알린다 */
+    var sentMk = {};
+    out.forEach(function (im) { if (im.marker) sentMk[im.marker] = 1; });
+    out.unseenMarkers = all.filter(function (x) { return x.marker && !sentMk[x.marker]; })
+      .map(function (x) { return x.marker + ' — ' + x.label; });
     return out;
   }
 
@@ -706,9 +748,9 @@
   var MARK_EMO = { before: '🔴', after: '🟢', special: '⚠️' };
 
   /* 인벤토리 → AI 에게 줄 '마커 배치 규칙' 문자열 */
-  function photoMarkGuide(inv) {
-    if (!inv || !inv.total) return '';
-    /* 상한을 넘으면 종류별 비율을 유지하며 줄인다(최소 1장씩은 남긴다) */
+  /* 본문에 넣을 마커 개수 — 상한을 넘으면 종류별 비율을 유지하며 줄인다(최소 1장씩은 남긴다) */
+  function markCounts(inv) {
+    if (!inv || !inv.total) return null;
     var b = inv.before, a = inv.after, s = inv.special, tot = inv.total;
     if (tot > MARK_MAX) {
       var sc = MARK_MAX / tot;
@@ -716,6 +758,12 @@
       a = a ? Math.max(1, Math.round(a * sc)) : 0;
       s = s ? Math.max(1, Math.round(s * sc)) : 0;
     }
+    return { before: b, after: a, special: s };
+  }
+  function photoMarkGuide(inv) {
+    var _mc = markCounts(inv);
+    if (!_mc) return '';
+    var b = _mc.before, a = _mc.after, s = _mc.special;
     var mk = function (emo, label, n) {
       var out = [];
       for (var i = 1; i <= n; i++) out.push('(사진: ' + emo + ' ' + label + ' ' + i + ')');
@@ -733,7 +781,10 @@
     L.push('- 마커는 반드시 **한 줄에 하나만** 적고, 앞뒤로 빈 줄을 두어 문단과 문단 사이에 놓습니다.');
     L.push('- 마커를 한자리에 몰아 붙이지 마세요. 마커와 마커 사이에는 최소 2~3문장 이상의 글이 있어야 합니다.');
     L.push('- 작업 전 사진을 다 쓴 뒤에 작업 후 사진을 쓰는 식으로 두 덩어리로 나누지 말고, 이야기 흐름(현장 도착 → 문제 확인 → 작업 과정 → 결과 → 마무리)에 맞게 전·후 사진을 번갈아 섞어 배치하세요.');
-    L.push('- 마커 바로 앞이나 뒤 문장에서 그 사진이 무엇을 보여주는지 한 마디로 설명해 주세요.');
+    /* ★ 2026-12-13 — 사진 설명은 이름표로 짝지어 준 사진에서만. 짐작으로 쓰면 틀린다(사용자 신고). */
+    L.push('- 첨부한 사진마다 [사진 n] 이름표에 「이 사진 = (사진: … n) 자리」가 적혀 있습니다. 마커 앞뒤 문장에서 사진을 설명할 때는 **그 마커와 짝지어진 사진에 실제로 보이는 것만** 적으세요.');
+    L.push('- 짝지어진 사진이 없는 마커는 무엇이 찍혔는지 추측해 설명하지 마세요. 앞뒤 문장은 작업 과정 이야기만 하고, 사진 내용은 말하지 않습니다.');
+    L.push('- 「작업 후」 사진은 세척·수리한 부품을 가까이 찍은 사진인 경우가 많습니다. 사진에 보이지 않으면 「완성된 모습」, 「외관 전경」이라고 쓰지 마세요.');
     L.push('- [추천 제목] 블록 안, 본문 제목 줄, 맨 마지막 해시태그 줄에는 마커를 넣지 마세요.');
     L.push('- 위 형식 외의 사진 표기((사진), [사진1], [PHOTO_1] 등)는 쓰지 마세요.');
     return L.join('\n');
@@ -1396,7 +1447,9 @@
     opts = opts || {};
     var ch = CHANNELS[chId] || CHANNELS.naver;
     var meta = currentWorkMeta();
-    var images = await collectWorkImages(8);
+    /* ★ 2026-12-13 블로그는 마커 자리 사진을 다 보여 주려고 최대 12장(마커 상한과 같음) */
+    var _mcnt = (chId === 'naver') ? markCounts(photoInventory()) : null;
+    var images = await collectWorkImages(_mcnt ? MARK_MAX : 8, _mcnt);
     var guide = getChGuide(chId);
     var checks = String(opts.checks || '').trim();
     var sys = indFill(ch.sys);   // ★ AI 역할 문구도 지금 업종으로 (안 하면 조명 글이 에어컨 쪽으로 끌려간다)
@@ -1436,7 +1489,8 @@
     var content = [];
     /* ★ 사진마다 이름표를 앞에 붙인다 — 어느 호실의 전/후인지 알아야 구체적으로 쓴다 */
     images.forEach(function (im, i) {
-      if (im.label) content.push({ type: 'text', text: '[사진 ' + (i + 1) + '] ' + im.label });
+      if (im.label) content.push({ type: 'text', text: '[사진 ' + (i + 1) + '] ' +
+        (markGuide ? (im.marker ? '이 사진 = ' + im.marker + ' 자리 · ' : '본문 마커 없음(참고용) · ') : '') + im.label });
       content.push({ type: 'image', source: { type: 'base64', media_type: im.media_type, data: im.data } });
     });
     var ask = '아래 작업 정보' + (memo ? '와 추가 메모' : '') + (images.length ? '와 전/후 사진' : '') + '를 바탕으로 ' + ch.label + ' 글을 작성해줘.\n\n[작업 정보]\n' + meta.text;
@@ -1445,6 +1499,9 @@
     if (chId === 'naver') ask += '\n\n※ 글 맨 위에 [추천 제목] 세 개를 먼저 적고, 빈 줄 하나 뒤부터 본문을 써줘.';
     if (struct) ask += '\n\n※ 본문은 [' + struct.name + '] 구조로 써줘.';
     if (markGuide) ask += '\n\n※ 위 [사진 배치 규칙]의 마커를 빠짐없이, 본문 문단 사이사이에 흩어서 넣어줘.';
+    if (markGuide && images.unseenMarkers && images.unseenMarkers.length) {
+      ask += '\n\n[사진을 첨부하지 못한 마커 — 이 자리의 사진 내용은 추측해 설명하지 말 것]\n' + images.unseenMarkers.join('\n');
+    }
     content.push({ type: 'text', text: ask });
     var _out = await callClaude({ model: getBlogModel(), max_tokens: 2200, system: sys, messages: [{ role: 'user', content: content }] });
     /* ☠️ 받은 그대로 쓰지 않는다 — 마커를 우리 형식으로 바로잡는다(위 normalizeMarkers 주석).

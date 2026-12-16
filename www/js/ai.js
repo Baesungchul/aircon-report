@@ -2048,7 +2048,7 @@
     try { if (ta.selectionEnd > ta.selectionStart) sel = cur.slice(ta.selectionStart, ta.selectionEnd).trim(); } catch (e) {}
     var mks = markersInText(cur);
     var fv = overlayShell(
-      '<div style="font-size:16px;font-weight:800;margin-bottom:6px;">일부만 고치기</div>' +
+      '<div style="font-size:16px;font-weight:800;margin-bottom:6px;">AI로 고치기</div>' +
       '<div style="font-size:12px;color:var(--mu);margin-bottom:10px;">글 전체를 다시 만들지 않고, 적어 주신 부분만 고칩니다. 고칠 내용을 확인한 뒤 적용합니다. AI 사용 횟수는 차감되지 않습니다.</div>' +
       (sel ? '<div style="font-size:12px;color:var(--mu);font-weight:700;">고른 부분</div>' +
              '<div style="font-size:12px;background:var(--bg,#f3f4f6);border-radius:8px;padding:8px;margin:4px 0 10px;max-height:80px;overflow:auto;">' + esc(sel) + '</div>' : '') +
@@ -2171,7 +2171,7 @@
       /* ★ 2026-12-13 '일부만 고치기' 를 같은 줄에 둔다 — 줄이 늘지 않게 */
       '<div style="display:flex;gap:8px;margin-bottom:8px;">' +
         (_pvOn ? '<button class="btn b-ghost" id="aiBlogPvBtn" style="flex:1;justify-content:center;">🖼 사진으로 보기</button>' : '') +
-        '<button class="btn b-ghost" id="aiBlogFix" style="flex:1;justify-content:center;">일부만 AI로 고치기</button>' +
+        '<button class="btn b-ghost" id="aiBlogFix" style="flex:1;justify-content:center;">AI로 고치기</button>' +
       '</div>' +
       '<div id="aiBlogPv" class="post-pv" style="display:none;height:calc(100vh - ' + (_snsOff + 46) + 'px);min-height:180px;"></div>' +
       '<textarea class="cust-memo" id="aiBlogOut" rows="14" style="width:100%;font-size:13px;line-height:1.6;' +
@@ -2203,7 +2203,7 @@
       var ta = document.getElementById('aiBlogOut');
       if (ta) ta.style.display = _pvShown ? 'none' : '';
       if (_pvBox) _pvBox.style.display = _pvShown ? '' : 'none';
-      if (_pvBtn) _pvBtn.textContent = _pvShown ? '✏️ 글 고치기' : '🖼 사진으로 보기';
+      if (_pvBtn) _pvBtn.textContent = _pvShown ? '✏️ 직접 고치기' : '🖼 사진으로 보기';   /* 2026-12-13 'AI로 고치기' 와 구분되게 이름 변경(사용자 요청) */
       paintPreview();
     }
     if (_pvBtn) _pvBtn.onclick = function () { showPreview(!_pvShown); };

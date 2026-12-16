@@ -1943,6 +1943,176 @@
   }
 
   // ── 블로그 결과 뷰어 ──
+  /* ═══════════════════════════════════════════════════════════
+     ★ 2026-12-13 지적한 부분만 고치기 (사용자 요청)
+       "글을 다시 생성하지 않고 지적한 부분만 수정할 수 있게 해 줘
+        — 예를 들어 사진을 잘못 설명한 것 같은 경우"
+     방식: AI 에게 글 전체 + 지적 내용을 주고, 글 전체를 다시 받지 않는다.
+           **바꿀 구절과 바꿀 내용의 짝(JSON)만** 받아 앱이 그 자리만 바꾼다.
+           → 나머지 문장은 한 글자도 안 바뀐다. 받는 글자 수가 적어 빠르고 싸다.
+     ⚠️ find 는 원문에 그대로 있는 구절이어야 한다. 못 찾은 짝은 적용하지 않고 알린다.
+     ⚠️ 사진을 골랐으면 그 사진을 같이 보낸다 — 사진 설명이 틀린 경우가 이 기능의 첫 용도다.
+     ⚠️ AI 사용 횟수는 차감하지 않는다(새 글이 아니라 고치기). 로그인·요금제 확인만 한다.
+     ═══════════════════════════════════════════════════════════ */
+  var FIX_SYS = [
+    '당신은 이미 작성된 글의 일부만 고치는 편집자입니다.',
+    '사용자가 지적한 부분만 고치고, 지적과 관계없는 문장은 한 글자도 바꾸지 않습니다.',
+    '',
+    '[출력 형식 — 반드시 이 JSON 배열만 출력합니다. 설명, 머리말, 코드블록 표시 없이]',
+    '[{"find":"원문에 그대로 있는 구절","replace":"고친 구절"}]',
+    '- find 는 원문에 **글자 그대로**(띄어쓰기·문장부호 포함) 있는 연속된 구절이어야 하고, 원문에서 한 번만 나와야 합니다. 겹치지 않게 충분히 길게(보통 한 문장) 잡습니다.',
+    '- 고칠 곳이 여러 군데면 짝을 여러 개 씁니다. 고칠 곳이 없으면 [] 를 출력합니다.',
+    '- (사진: …) 마커는 지우거나 바꾸거나 옮기지 않습니다. find 와 replace 에 마커를 넣지 않습니다.',
+    '',
+    '[고칠 때 지킬 것]',
+    '- 원문의 말투와 문장 길이를 그대로 따릅니다.',
+    '- 사용자 지적과 첨부한 사진에 있는 사실만 씁니다. 새로운 가격, 시간, 고객 반응을 만들어 넣지 않습니다.',
+    '- 사진을 첨부했다면, 그 사진에 실제로 보이는 것만 설명합니다.',
+    '- 개인정보(동·호수, 고객 이름, 전화번호)는 쓰지 않습니다.'
+  ].join('\n');
+
+  /* 글 속 마커 목록 (중복 없이, 나온 순서대로) */
+  function markersInText(text) {
+    var out = [], seen = {};
+    String(text || '').replace(/[\(（]\s*사진\s*:[^)）]*[\)）]/g, function (m) {
+      var k = m.replace(/\s+/g, ' ');
+      if (!seen[k]) { seen[k] = 1; out.push(m); }
+      return m;
+    });
+    return out;
+  }
+  /* 마커 → 그 자리에 들어가는 사진(dataURL). 번호 규칙은 preview.js 와 같다. */
+  function photoForMarker(marker) {
+    var kind = /후/.test(marker) ? 'after' : /전/.test(marker) ? 'before' : /특이|추가|기타/.test(marker) ? 'special' : '';
+    var m = String(marker).match(/(\d+)/);
+    var n = m ? parseInt(m[1], 10) : 0;
+    if (!kind || !n) return null;
+    var all = photoListWithMarkers({ before: 9999, after: 9999, special: 9999 });
+    var c = 0;
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].kind !== kind) continue;
+      c++;
+      if (c === n) return all[i];
+    }
+    return null;
+  }
+  function parseFixJson(raw) {
+    var t = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    var a = t.indexOf('['), b = t.lastIndexOf(']');
+    if (a < 0 || b < a) throw new Error('AI 응답을 읽지 못했습니다. 다시 시도해 주세요.');
+    var arr = JSON.parse(t.slice(a, b + 1));
+    if (!Array.isArray(arr)) throw new Error('AI 응답을 읽지 못했습니다. 다시 시도해 주세요.');
+    return arr.filter(function (x) { return x && typeof x.find === 'string' && typeof x.replace === 'string' && x.find; });
+  }
+  /* 짝을 글에 적용. 못 찾은 짝·마커를 건드리는 짝은 건너뛴다. */
+  function applyFixes(text, fixes) {
+    var out = String(text || ''), done = [], miss = [];
+    var MK = /[\(（]\s*사진\s*:/;
+    fixes.forEach(function (f) {
+      if (MK.test(f.find) || MK.test(f.replace)) { miss.push(f); return; }
+      var i = out.indexOf(f.find);
+      if (i < 0 || f.find === f.replace) { miss.push(f); return; }
+      out = out.slice(0, i) + f.replace + out.slice(i + f.find.length);
+      done.push(f);
+    });
+    return { text: out, done: done, miss: miss };
+  }
+  ClaudeAI._applyFixes = applyFixes;   // 검사용
+  ClaudeAI._parseFixJson = parseFixJson;
+  async function requestFix(text, instruction, opts) {
+    opts = opts || {};
+    var content = [];
+    if (opts.marker) {
+      var ph = photoForMarker(opts.marker);
+      if (ph && ph.url) {
+        var im = await dataUrlToResizedBase64(ph.url, 1024);
+        if (im) {
+          content.push({ type: 'text', text: '[첨부 사진] ' + opts.marker + ' 자리에 들어가는 사진입니다 (' + ph.label + ').' });
+          content.push({ type: 'image', source: { type: 'base64', media_type: im.media_type, data: im.data } });
+        }
+      }
+    }
+    var ask = '[원문]\n' + text + '\n\n';
+    if (opts.selected) ask += '[사용자가 고르고 지적한 부분]\n' + opts.selected + '\n\n';
+    if (opts.marker) ask += '[지적과 관련된 사진 자리]\n' + opts.marker + ' — 이 마커 바로 앞뒤 문장 중 사진 설명을 고칩니다.\n\n';
+    ask += '[고칠 내용]\n' + instruction;
+    content.push({ type: 'text', text: ask });
+    var raw = await callClaude({ model: getBlogModel(), max_tokens: 1500, system: FIX_SYS, messages: [{ role: 'user', content: content }] });
+    return parseFixJson(raw);
+  }
+
+  /* 결과 화면에서 여는 '일부만 고치기' 창 */
+  function openPartialFix(ta, onApplied) {
+    var cur = ta.value || '';
+    var sel = '';
+    try { if (ta.selectionEnd > ta.selectionStart) sel = cur.slice(ta.selectionStart, ta.selectionEnd).trim(); } catch (e) {}
+    var mks = markersInText(cur);
+    var fv = overlayShell(
+      '<div style="font-size:16px;font-weight:800;margin-bottom:6px;">일부만 고치기</div>' +
+      '<div style="font-size:12px;color:var(--mu);margin-bottom:10px;">글 전체를 다시 만들지 않고, 적어 주신 부분만 고칩니다. 고칠 내용을 확인한 뒤 적용합니다. AI 사용 횟수는 차감되지 않습니다.</div>' +
+      (sel ? '<div style="font-size:12px;color:var(--mu);font-weight:700;">고른 부분</div>' +
+             '<div style="font-size:12px;background:var(--bg,#f3f4f6);border-radius:8px;padding:8px;margin:4px 0 10px;max-height:80px;overflow:auto;">' + esc(sel) + '</div>' : '') +
+      (mks.length ? '<label style="font-size:12px;color:var(--mu);font-weight:700;">관련 사진 (사진 설명을 고칠 때)</label>' +
+        '<select id="aiFixMk" class="cust-memo" style="width:100%;margin:4px 0 10px;padding:8px;">' +
+          '<option value="">선택 안 함</option>' +
+          mks.map(function (m, i) { return '<option value="' + i + '">' + esc(m.replace(/^[\(（]\s*사진\s*:\s*/, '').replace(/[\)）]$/, '')) + '</option>'; }).join('') +
+        '</select>' : '') +
+      '<label style="font-size:12px;color:var(--mu);font-weight:700;">무엇을 어떻게 고칠까요?</label>' +
+      '<textarea id="aiFixAsk" class="cust-memo" rows="3" style="width:100%;margin-top:4px;" placeholder="예) 작업 후 1 사진은 외관 전경이 아니라 세척한 열교환기 사진입니다"></textarea>' +
+      '<div style="display:flex;gap:8px;margin-top:12px;">' +
+        '<button class="btn b-blue" id="aiFixGo" style="flex:2;">고칠 내용 만들기</button>' +
+        '<button class="btn b-ghost" id="aiFixCancel" style="flex:1;">취소</button>' +
+      '</div>', 860);
+    var closeF = function () { if (fv && fv.parentNode) fv.parentNode.removeChild(fv); };
+    fv.addEventListener('click', function (e) { if (e.target === fv) closeF(); });
+    fv.querySelector('#aiFixCancel').onclick = closeF;
+    fv.querySelector('#aiFixGo').onclick = async function () {
+      var ask = (fv.querySelector('#aiFixAsk').value || '').trim();
+      if (!ask) { toast('무엇을 어떻게 고칠지 적어 주세요', 'err'); return; }
+      if (window.Subs && Subs.gateAI && !Subs.gateAI('blog', 'aiFixGo')) return;
+      var mkSel = fv.querySelector('#aiFixMk');
+      var marker = (mkSel && mkSel.value !== '') ? mks[parseInt(mkSel.value, 10)] : '';
+      if (typeof showOverlay === 'function') showOverlay('고칠 부분 찾는 중...');
+      try {
+        var fixes = await requestFix(cur, ask, { selected: sel, marker: marker });
+        if (typeof hideOverlay === 'function') hideOverlay();
+        var r = applyFixes(cur, fixes);
+        if (!r.done.length) { toast('고칠 부분을 찾지 못했습니다. 고칠 내용을 조금 더 구체적으로 적어 주세요', 'err'); return; }
+        closeF();
+        confirmFix(cur, r, onApplied);
+      } catch (e) {
+        if (typeof hideOverlay === 'function') hideOverlay();
+        toast('고치기 실패: ' + (e && e.message), 'err');
+      }
+    };
+    setTimeout(function () { try { fv.querySelector('#aiFixAsk').focus(); } catch (e) {} }, 50);
+  }
+  /* 바뀌는 곳을 보여 주고 적용 여부를 묻는다 */
+  function confirmFix(before, r, onApplied) {
+    var rows = r.done.map(function (f) {
+      return '<div style="margin-bottom:10px;">' +
+        '<div style="font-size:12px;color:#b91c1c;text-decoration:line-through;background:#fef2f2;border-radius:6px;padding:6px 8px;">' + esc(f.find) + '</div>' +
+        '<div style="font-size:12px;color:#166534;background:#f0fdf4;border-radius:6px;padding:6px 8px;margin-top:4px;">' + esc(f.replace) + '</div>' +
+      '</div>';
+    }).join('');
+    var cv = overlayShell(
+      '<div style="font-size:16px;font-weight:800;margin-bottom:6px;">이렇게 고칩니다</div>' +
+      '<div style="font-size:12px;color:var(--mu);margin-bottom:10px;">' + r.done.length + '곳이 바뀝니다. 나머지 글은 그대로입니다.' +
+        (r.miss.length ? ' (찾지 못한 ' + r.miss.length + '곳은 제외했습니다)' : '') + '</div>' +
+      '<div style="max-height:55vh;overflow:auto;">' + rows + '</div>' +
+      '<div style="display:flex;gap:8px;margin-top:12px;">' +
+        '<button class="btn b-blue" id="aiFixApply" style="flex:2;">적용</button>' +
+        '<button class="btn b-ghost" id="aiFixNo" style="flex:1;">취소</button>' +
+      '</div>', 861);
+    var closeC = function () { if (cv && cv.parentNode) cv.parentNode.removeChild(cv); };
+    cv.querySelector('#aiFixNo').onclick = closeC;
+    cv.querySelector('#aiFixApply').onclick = function () {
+      closeC();
+      onApplied(r.text);
+      toast(r.done.length + '곳을 고쳤습니다', 'ok');
+    };
+  }
+
   function showBlogResult(text, chId, postId, learnCtx) {
     var ch = CHANNELS[chId] || CHANNELS.naver;
     var isQuote = (chId === 'quote');
@@ -1998,10 +2168,14 @@
            앱에서는 (사진: 작업 전 2) 가 글자로만 보였다. 이제 여기서 바로 보여준다.
          ☠️ 화면만 바꾼다 — 복사·공유되는 글은 아래 textarea 의 값(마커 포함) 그대로다.
             마커는 모바일에서 손으로 사진을 끼울 때 자리를 알려주는 유일한 표시다. */
-      (_pvOn ? '<button class="btn b-ghost" id="aiBlogPvBtn" style="width:100%;justify-content:center;margin-bottom:8px;">🖼 사진으로 보기</button>' : '') +
+      /* ★ 2026-12-13 '일부만 고치기' 를 같은 줄에 둔다 — 줄이 늘지 않게 */
+      '<div style="display:flex;gap:8px;margin-bottom:8px;">' +
+        (_pvOn ? '<button class="btn b-ghost" id="aiBlogPvBtn" style="flex:1;justify-content:center;">🖼 사진으로 보기</button>' : '') +
+        '<button class="btn b-ghost" id="aiBlogFix" style="flex:1;justify-content:center;">일부만 AI로 고치기</button>' +
+      '</div>' +
       '<div id="aiBlogPv" class="post-pv" style="display:none;height:calc(100vh - ' + (_snsOff + 46) + 'px);min-height:180px;"></div>' +
       '<textarea class="cust-memo" id="aiBlogOut" rows="14" style="width:100%;font-size:13px;line-height:1.6;' +
-        'height:calc(100vh - ' + (_snsOff + (_pvOn ? 46 : 0)) + 'px);min-height:180px;box-sizing:border-box;resize:none;">' + esc(text) + '</textarea>' +
+        'height:calc(100vh - ' + (_snsOff + 46) + 'px);min-height:180px;box-sizing:border-box;resize:none;">' + esc(text) + '</textarea>' +
       snsRow +
       '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">' +
         '<button class="btn b-blue" id="aiBlogCopy" style="flex:2;min-width:110px;">📋 전체 복사</button>' +
@@ -2036,6 +2210,19 @@
     /* 사진이 들어간 모습을 **먼저** 보여준다 — 사장님이 원한 게 그 화면이다.
        고치려면 버튼 한 번이면 된다. */
     if (_pvOn) showPreview(true);
+    /* ★ 2026-12-13 일부만 고치기 — 글 고치기 화면에서 글자를 길게 눌러 골라 두면 그 부분을 같이 보낸다 */
+    var _fixBtn = ov.querySelector('#aiBlogFix');
+    if (_fixBtn) _fixBtn.onclick = function () {
+      var ta = document.getElementById('aiBlogOut');
+      if (!ta) return;
+      openPartialFix(ta, function (newText) {
+        ta.value = newText;
+        /* AI 가 고친 것은 사장님 말투가 아니다 — 말투 학습의 기준 글을 함께 옮긴다 */
+        if (learnCtx && learnCtx.blogAi) learnCtx.blogAi = newText;
+        if (learnCtx && learnCtx.aiText) learnCtx.aiText = newText;
+        paintPreview();
+      });
+    };
 
     // 견적 교정 학습: 사용자가 고친 견적서를 복사/공유/닫기 시점에 정답으로 저장
     function maybeLearnQuote() {

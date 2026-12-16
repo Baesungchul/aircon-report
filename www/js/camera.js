@@ -5,6 +5,9 @@
    - 출력 해상도는 설정(⚙️ 설정 → 📷 사진 해상도)에서 3단계로 선택 가능
      (표준 1000×750 / 고화질 1600×1200 / 최고화질 2000×1500) - localStorage 'ac_cam_res_v1'
    - 셔터를 누르면 즉시 카메라 종료 + 안내 메시지, 첨부는 재압축 없이 빠르게
+   - 두 손가락으로 확대·축소. 기기가 광학/센서 줌을 지원하면 그것을 쓰고(화질 유지),
+     지원하지 않으면 화면 가운데를 잘라 키우는 디지털 줌으로 동작한다
+   - 미리보기와 저장 사진 왼쪽 아래에 촬영 날짜·시간을 표시한다
 ═══════════════════════════════ */
 (function () {
   let stream = null;
@@ -15,6 +18,134 @@
   let capturing = false;   // 중복 촬영 방지
 
   const TARGET = 4 / 3;    // 가로/세로 = 4:3 (가로)
+
+  // ★ 확대·축소 상태
+  //   hwZoom: 기기 줌 지원 시 { min, max } — 프레임 자체가 확대돼 들어오므로 촬영 크롭은 그대로
+  //   지원하지 않으면 null — 미리보기는 CSS 로 키우고 촬영 때 가운데를 1/zoom 만큼 잘라낸다
+  const DIGITAL_MAX = 4;
+  let zoom = 1;
+  let hwZoom = null;
+  let zoomApplyPending = false;
+  let pinch = null;        // { d0, z0 } 두 손가락 시작 거리·시작 배율
+  let clockTimer = null;
+
+  // ★ 촬영 날짜·시간 문자열 — 삼성 기본 카메라 워터마크와 같은 형식
+  //   예: 2026년 12월 17일 오전 12:19  (12시간제, 초 없음, 자정·정오는 12시)
+  function stampText(d) {
+    var h = d.getHours(), m = d.getMinutes();
+    var ap = h < 12 ? '오전' : '오후';
+    var h12 = h % 12 || 12;
+    return d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' +
+      ap + ' ' + h12 + ':' + (m < 10 ? '0' : '') + m;
+  }
+  // 글자 크기·여백은 사진의 짧은 변 기준 비율 (삼성 워터마크 실측: 글자 2.9%, 옆 6.4%, 아래 7.3%)
+  var STAMP_FS = 0.029, STAMP_SIDE = 0.064, STAMP_BOTTOM = 0.073;
+  // 저장 사진 왼쪽 아래에 날짜·시간을 그린다 (반전 변환을 풀고 그림)
+  function drawStamp(c, w, h, d) {
+    var text = stampText(d);
+    var base = Math.min(w, h);
+    var fs = Math.max(12, Math.round(base * STAMP_FS));
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.font = '500 ' + fs + 'px sans-serif';
+    c.textAlign = 'left';
+    c.textBaseline = 'alphabetic';
+    c.shadowColor = 'rgba(0,0,0,.35)';
+    c.shadowBlur = Math.max(2, Math.round(fs * 0.15));
+    c.fillStyle = '#fff';
+    c.fillText(text, Math.round(base * STAMP_SIDE), h - Math.round(base * STAMP_BOTTOM));
+    c.restore();
+  }
+  function startClock() {
+    stopClock();
+    var el = overlayEl && overlayEl.querySelector('#camStamp');
+    if (!el) return;
+    var stage = overlayEl.querySelector('#camStage');
+    var tick = function () {
+      // 미리보기도 저장 사진과 같은 비율로 (미리보기 칸의 짧은 변 = 높이)
+      var base = stage ? stage.clientHeight : 0;
+      if (base) {
+        el.style.fontSize = Math.max(10, base * STAMP_FS) + 'px';
+        el.style.left = Math.round(base * STAMP_SIDE) + 'px';
+        el.style.bottom = Math.round(base * STAMP_BOTTOM - base * STAMP_FS * 0.25) + 'px';
+      }
+      el.textContent = stampText(new Date());
+    };
+    tick();
+    clockTimer = setInterval(tick, 1000);
+  }
+  function stopClock() {
+    if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
+  }
+
+  function zoomMin() { return hwZoom ? hwZoom.min : 1; }
+  function zoomMax() { return hwZoom ? hwZoom.max : DIGITAL_MAX; }
+  function videoTransform() {
+    var t = (facing === 'user') ? 'scaleX(-1)' : '';
+    if (!hwZoom && zoom > 1) t += ' scale(' + zoom + ')';
+    return t || 'none';
+  }
+  function updateZoomLabel() {
+    var el = overlayEl && overlayEl.querySelector('#camZoom');
+    if (!el) return;
+    var shown = hwZoom ? zoom / (hwZoom.min || 1) : zoom;
+    el.textContent = shown.toFixed(1) + 'x';
+  }
+  function setZoom(z) {
+    z = Math.min(zoomMax(), Math.max(zoomMin(), z));
+    zoom = z;
+    updateZoomLabel();
+    if (!hwZoom) {
+      if (videoEl) videoEl.style.transform = videoTransform();
+      return;
+    }
+    // 기기 줌: 손가락 움직임마다 호출되므로 한 번에 하나씩만 적용
+    if (zoomApplyPending) return;
+    zoomApplyPending = true;
+    requestAnimationFrame(function () {
+      var track = stream && stream.getVideoTracks()[0];
+      if (!track) { zoomApplyPending = false; return; }
+      track.applyConstraints({ advanced: [{ zoom: zoom }] })
+        .catch(function () {})
+        .then(function () { zoomApplyPending = false; });
+    });
+  }
+  // 스트림이 새로 열릴 때마다 기기 줌 지원 여부를 다시 확인하고 1배로 되돌린다
+  function initZoom() {
+    hwZoom = null;
+    try {
+      var track = stream && stream.getVideoTracks()[0];
+      var cap = track && track.getCapabilities ? track.getCapabilities() : null;
+      if (cap && cap.zoom && cap.zoom.max > cap.zoom.min) {
+        hwZoom = { min: cap.zoom.min, max: Math.min(cap.zoom.max, cap.zoom.min * 10) };
+      }
+    } catch (e) { hwZoom = null; }
+    zoom = zoomMin();
+    if (hwZoom) {
+      try { stream.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom: zoom }] }).catch(function () {}); } catch (e) {}
+    }
+    if (videoEl) videoEl.style.transform = videoTransform();
+    updateZoomLabel();
+  }
+  function touchDist(t) {
+    var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  function onTouchStart(e) {
+    if (e.touches.length === 2) {
+      pinch = { d0: touchDist(e.touches), z0: zoom };
+      e.preventDefault();
+    }
+  }
+  function onTouchMove(e) {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    var d = touchDist(e.touches);
+    if (pinch.d0 > 0) setZoom(pinch.z0 * (d / pinch.d0));
+  }
+  function onTouchEnd(e) {
+    if (e.touches.length < 2) pinch = null;
+  }
 
   // ★ 사진 해상도 설정 (설정 화면에서 선택, 기본값 '표준' = 기존 동작과 동일)
   const CAM_RES_KEY = 'ac_cam_res_v1';
@@ -92,11 +223,15 @@
       'flex-direction:column;align-items:center;justify-content:center;';
     overlayEl.innerHTML =
       '<div id="camStage" style="position:relative;width:100%;max-width:560px;aspect-ratio:4/3;' +
-        'background:#000;overflow:hidden;display:flex;align-items:center;justify-content:center;">' +
+        'background:#000;overflow:hidden;display:flex;align-items:center;justify-content:center;touch-action:none;">' +
         '<video id="camVideo" playsinline autoplay muted ' +
           'style="width:100%;height:100%;object-fit:cover;"></video>' +
         '<div style="position:absolute;top:10px;left:0;right:0;text-align:center;color:#fff;' +
           'font-size:13px;text-shadow:0 1px 3px #000;pointer-events:none;">가로 4:3 고정</div>' +
+        '<div id="camZoom" style="position:absolute;right:10px;bottom:8px;color:#fff;font-size:13px;font-weight:700;' +
+          'background:rgba(0,0,0,.45);border-radius:10px;padding:2px 8px;pointer-events:none;">1.0x</div>' +
+        '<div id="camStamp" style="position:absolute;left:10px;bottom:8px;color:#fff;font-size:14px;font-weight:500;' +
+          'font-family:sans-serif;line-height:1;white-space:nowrap;text-shadow:0 0 3px rgba(0,0,0,.35);pointer-events:none;"></div>' +
       '</div>' +
       '<div style="position:absolute;top:14px;left:14px;">' +
         '<button id="camClose" type="button" style="width:44px;height:44px;border:none;border-radius:50%;' +
@@ -122,6 +257,11 @@
     overlayEl.querySelector('#camClose').addEventListener('click', close);
     overlayEl.querySelector('#camFlip').addEventListener('click', flip);
     overlayEl.querySelector('#camRes').addEventListener('click', openResMenu);
+    // 두 손가락 확대·축소 (화면 전체에서 받음 — 미리보기 밖에서 벌려도 동작)
+    overlayEl.addEventListener('touchstart', onTouchStart, { passive: false });
+    overlayEl.addEventListener('touchmove', onTouchMove, { passive: false });
+    overlayEl.addEventListener('touchend', onTouchEnd);
+    overlayEl.addEventListener('touchcancel', onTouchEnd);
   }
 
   async function startStream() {
@@ -137,7 +277,7 @@
         }
       });
       videoEl.srcObject = stream;
-      videoEl.style.transform = (facing === 'user') ? 'scaleX(-1)' : 'none';
+      initZoom();
       await videoEl.play().catch(() => {});
     } catch (e) {
       if (typeof showToast === 'function') showToast('카메라를 열 수 없습니다. 권한을 확인해주세요.', 'err');
@@ -171,6 +311,12 @@
     const cur = vw / vh;
     if (cur > TARGET) { sw = Math.round(vh * TARGET); sx = Math.round((vw - sw) / 2); }
     else if (cur < TARGET) { sh = Math.round(vw / TARGET); sy = Math.round((vh - sh) / 2); }
+    // 디지털 줌이면 가운데를 1/zoom 만큼 더 잘라낸다 (기기 줌은 프레임이 이미 확대돼 있음)
+    if (!hwZoom && zoom > 1) {
+      const zw = Math.round(sw / zoom), zh = Math.round(sh / zoom);
+      sx += Math.round((sw - zw) / 2); sy += Math.round((sh - zh) / 2);
+      sw = zw; sh = zh;
+    }
 
     // 출력 해상도는 설정에서 고른 프리셋 그대로 (표준/고화질/최고화질)
     const canvas = document.createElement('canvas');
@@ -179,6 +325,7 @@
     const c = canvas.getContext('2d');
     if (facing === 'user') { c.translate(OUT_W, 0); c.scale(-1, 1); }  // 전면은 좌우 반전 보정
     c.drawImage(videoEl, sx, sy, sw, sh, 0, 0, OUT_W, OUT_H);  // 동기 — 이 시점에 프레임 확보됨
+    drawStamp(c, OUT_W, OUT_H, new Date());  // 왼쪽 아래 촬영 날짜·시간
 
     // dataUrl 동기 추출 (재압축 단계 생략 → 지연 최소화)
     const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
@@ -200,6 +347,8 @@
 
   function close() {
     stopStream();
+    stopClock();
+    pinch = null;
     closeResMenu();
     if (overlayEl) overlayEl.style.display = 'none';
     ctx = null;
@@ -229,6 +378,7 @@
     ensureDom();
     updateResBtn();  // 현재 해상도 라벨 표시
     overlayEl.style.display = 'flex';
+    startClock();
     startStream();
   };
 })();

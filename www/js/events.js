@@ -703,7 +703,7 @@ function bindAll() {
     }
 
     const top = t.closest('.u-top');
-    if (top && !t.closest('.edit-ic') && !t.closest('.del-btn') && !t.closest('.bdg') && !t.closest('.sp-del') && !t.closest('.add-sp-btn') && !t.closest('.reorder-btn') && !t.closest('.u-gal-btn') && !t.closest('.u-post-chip')) {
+    if (top && !t.closest('.edit-ic') && !t.closest('.del-btn') && !t.closest('.bdg') && !t.closest('.sp-del') && !t.closest('.add-sp-btn') && !t.closest('.reorder-btn') && !t.closest('.u-gal-btn') && !t.closest('.u-pm-btn') && !t.closest('.u-post-chip')) {
       const id = +top.dataset.id;
       const u = findU(id);
       if(u){

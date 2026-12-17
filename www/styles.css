@@ -3431,3 +3431,27 @@ body[data-fs="5"] .cust-card-actions{gap:4px;}
 .co-stamp-box span{font-size:11px;color:var(--mu);}
 .co-stamp-side{flex:1;min-width:0;}
 .co-stamp-side .btn{width:100%;justify-content:center;margin-bottom:5px;}
+
+/* ═══ 사진 합치기 (2026-12-17, photo_merge.js) ═══
+   · 동호수마다 [갤러리 저장] 옆에 [사진 합치기] (.u-pm-btn — 갤러리 저장과 같은 모양).
+     가정용(호수별 고객)·공용(한 고객) 모두 동호수 단위로 고른다.
+   · 고르기 모드(body.pm-on): 사진을 누르면 뷰어 대신 선택. 고른 순서 번호를 사진 위에 표시.
+     순서 변경 손잡이·삭제 버튼은 잠시 숨긴다(실수로 지우거나 끌지 않게). */
+.u-head-actions .u-pm-btn{ width:auto; height:30px; padding:0 10px; gap:5px;
+  display:inline-flex; align-items:center; justify-content:center;
+  background:rgba(0,201,167,.12); border:1px solid var(--ac2); color:var(--ac2);
+  font-size:11.5px; font-weight:800; white-space:nowrap; font-family:inherit; letter-spacing:-.01em; }
+.u-head-actions .u-pm-btn:active, body.pm-on .u-card.pm-card .u-pm-btn{ background:var(--ac2); color:#fff; }
+.u-head-actions .u-pm-btn svg{ width:15px; height:15px; }
+body.pm-on .th-drag, body.pm-on .th-del, body.pm-on .th-lock{display:none !important;}
+body.pm-on .u-card.pm-card .th-wrap img{outline:2px dashed rgba(15,118,110,.45);outline-offset:-2px;}
+.th-wrap.pm-sel img{outline:4px solid var(--ac) !important;outline-offset:-4px !important;}
+.pm-no{position:absolute;top:6px;left:6px;z-index:6;min-width:26px;height:26px;padding:0 6px;border-radius:13px;
+  background:var(--ac);color:#fff;font-size:14px;font-weight:800;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 1px 4px rgba(0,0,0,.35);pointer-events:none;}
+/* 안내·버튼 줄: 그 동호수 카드 안, 버튼 줄 바로 아래 (팝업 아님) */
+.pm-bar{margin:0 12px 10px;padding:10px 12px;border:1px solid var(--ac);border-radius:10px;background:rgba(15,118,110,.06);}
+.pm-bar-tx{font-size:13px;font-weight:700;margin-bottom:6px;}
+.pm-bar-sub{font-size:11px;color:var(--mu);font-weight:500;margin-top:2px;}
+.pm-bar-btns{display:flex;gap:8px;}
+.pm-bar-btns .btn{flex:1;justify-content:center;min-height:40px;}

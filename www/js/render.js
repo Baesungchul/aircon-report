@@ -233,6 +233,7 @@ function renderAll() {
           <div class="u-head-actions">
             ${badge}
             <button class="icon-btn u-act u-gal-btn" data-uid="${u.id}" title="이 동호수 사진을 휴대폰 갤러리에 저장">${ICO.gallery}<span>갤러리 저장</span></button>
+            <button class="icon-btn u-act u-pm-btn" data-uid="${u.id}" type="button" title="이 동호수 사진 여러 장을 한 장으로 합치기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg><span>사진 합치기</span></button>
             <button class="icon-btn u-act del-btn" data-id="${u.id}" title="삭제">${ICO.trash}</button>
           </div>
         </div>

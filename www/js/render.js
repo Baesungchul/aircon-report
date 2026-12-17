@@ -359,7 +359,7 @@ function updateStats() {
   if (sCmp) sCmp.textContent = c;
   if (sPrt) sPrt.textContent = p;
   if (sPh)  sPh.textContent  = ph;
-  if (btnGen) btnGen.disabled = t === 0;
+  if (btnGen) btnGen.disabled = false;   // 호수가 없으면 눌렀을 때 안내 (tabbar.js switchTab)
   syncTakeBtn();
   } catch(e) {
     console.error('[updateStats] 실패:', e);

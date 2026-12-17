@@ -3455,3 +3455,6 @@ body.pm-on .u-card.pm-card .th-wrap img{outline:2px dashed rgba(15,118,110,.45);
 .pm-bar-sub{font-size:11px;color:var(--mu);font-weight:500;margin-top:2px;}
 .pm-bar-btns{display:flex;gap:8px;}
 .pm-bar-btns .btn{flex:1;justify-content:center;min-height:40px;}
+
+/* ★ 2026-12-17 상단 버튼 줄: 새작업·저장·보고서(+가져오기) — 보이는 버튼 수만큼 한 줄에 같은 폭 */
+.hdr-btns, .hdr-btns.has-take{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);}

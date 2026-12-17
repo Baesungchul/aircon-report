@@ -136,7 +136,12 @@ function bindAll() {
   document.getElementById('btnSlClose').addEventListener('click', ()=>document.getElementById('slModal').classList.remove('open'));
 
   // 보고서
-  document.getElementById('btnGen').addEventListener('click', buildAndPreview);
+  /* ★ 2026-12-17 상단 [보고서] 다시 표시 (사용자 요청 — 처음 쓰는 사람이 보고서 만드는 곳을 못 찾음).
+       하단 보고서 탭과 같은 동작: 호수가 없으면 안내, 있으면 보고서 생성 + 탭 표시 */
+  document.getElementById('btnGen').addEventListener('click', function () {
+    if (typeof window.switchTab === 'function') window.switchTab('report');
+    else if (typeof buildAndPreview === 'function') buildAndPreview();
+  });
   document.getElementById('btnPDF')?.addEventListener('click', exportPDF);
   document.getElementById('btnJPG')?.addEventListener('click', exportJPG);
   document.getElementById('btnPDF2').addEventListener('click', exportPDF);

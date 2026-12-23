@@ -46,6 +46,16 @@ chk('어긋나는 옛 규칙은 새 규칙으로 바뀌고 10개를 넘지 않�
 chk('정한 말투는 「확인할 표현」에서 빠진다', () => {
   must(!B.allows('해요')); B.apply([it('tone', '「~했어요」로 씁니다')], 'pf_1'); must(B.allows('해요'));
 });
+chk('지침은 어긋나는 줄만 바뀌고 나머지는 글자 그대로다', () => {
+  const g = '- 「합니다」체로 작성\n- 벽걸이 80,000원\n- 약품 세척을 강조\n- 연락처 010-1111-2222';
+  const raw = [{ type: 'tone', rule: '해요체로 씁니다', conflicts: [{ g: 'G1', find: '- 「합니다」체로 작성', replace: '- 「해요」체로 작성' }, { g: 'G1', find: '지침에 없는 줄', replace: 'x' }, { g: 'G2', find: '합니다', replace: '해요' }] },
+    { type: 'fact', rule: '약품을 쓰지 않습니다', conflicts: [{ g: 'G1', find: '약품 세척을 강조', replace: '' }] }];
+  const r = B.parse(JSON.stringify(raw), 'naver', [{ ch: 'naver', text: g }, { ch: 'insta', text: '합니다' }]);
+  must(r[0].conflicts.length === 1 && r[1].conflicts.length === 1, JSON.stringify(r));
+  const o = B.patchGuide(g, r[0].conflicts.concat(r[1].conflicts));
+  must(o === '- 「해요」체로 작성\n- 벽걸이 80,000원\n- 연락처 010-1111-2222', o);
+  must(B.patchGuide('- 가\n- 나', [{ find: '나', replace: '- 다' }]) === '- 가\n- 다');
+});
 chk('끄면 배우지도 적용하지도 않는다', () => { store.ai_blog_learn_off = '1'; must(B.blocks('naver').length === 0 && B.offer({ chId: 'naver', base: 'a', text: 'b' }) === false); });
 chk('두 가지 글 작성 경로가 모두 학습한 규칙을 쓴다', () => {
   const ai = rd('ai.js'); must((ai.match(/guideBlocks\(/g) || []).length === 3);

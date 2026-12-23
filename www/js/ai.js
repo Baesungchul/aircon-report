@@ -1451,11 +1451,36 @@
        직접 쓴 지침이 있으면  학습한 규칙 → 직접 쓴 지침
        기본 지침이면          기본 지침 → 학습한 규칙
        ☠️ 기본 지침에 「합니다」체가 적혀 있어, 이 순서를 바꾸면 고친 말투가 반영되지 않는다. */
+  /* 사용자가 직접 쓴 지침인가 — 저장했어도 기본 지침 그대로면 아니다 */
+  function isWritten(chId, pf, guide) {
+    var norm = function (x) { return String(x || '').replace(/\s+/g, ''); };
+    return hasChGuide(chId, pf && pf.id) && !!norm(guide) && norm(guide) !== norm(indFill((CHANNELS[chId] || {}).defGuide, pf));
+  }
+  /* 학습한 규칙과 부딪힐 수 있는 지침들 (blog_learn.js)
+       말투는 업종 공통이라 모든 업종의 네이버 지침, 작업 내용은 이 업종의 네 채널 지침 */
+  ClaudeAI.writtenGuides = function (pfId) {
+    var out = [];
+    var add = function (chId, pf) {
+      var t = getChGuide(chId, pf && pf.id), own = '';
+      if (!isWritten(chId, pf, t)) return;
+      try { own = (pf && ClaudeAI.teamGuideOwner(pf.id)) || ''; } catch (e) {}
+      out.push({ ch: chId, pf: (pf && pf.id) || '', label: CHANNELS[chId].label + (pf && pf.name ? ' · ' + pf.name : ''), text: t, locked: !!own });
+    };
+    try {
+      var me = Profiles.get(pfId);
+      ['naver', 'daangn', 'insta', 'facebook'].forEach(function (c) { add(c, me); });
+      Profiles.list().forEach(function (p) { if (!me || p.id !== me.id) add('naver', p); });
+    } catch (e) {}
+    return out.slice(0, 8);
+  };
+  ClaudeAI.updateGuide = function (chId, pfId, text) {
+    setChGuide(chId, text, pfId);
+    try { if (pfId && window.CloudTeams && CloudTeams.refreshIndustryGuides) CloudTeams.refreshIndustryGuides(pfId); } catch (e) {}
+  };
   function guideBlocks(chId, guide) {
     var learned = window.BlogLearn ? BlogLearn.blocks(chId) : [];
     if (!guide) return learned;
-    var ch = CHANNELS[chId] || {}, norm = function (x) { return String(x || '').replace(/\s+/g, ''); };
-    var written = hasChGuide(chId) && norm(guide) !== norm(indFill(ch.defGuide));
+    var written = isWritten(chId, undefined, guide);
     var g = [userGuideHead([EX_MARKER, EX_PRIVACY]) + '\n\n' + guide];
     return written ? learned.concat(g) : g.concat(learned);
   }

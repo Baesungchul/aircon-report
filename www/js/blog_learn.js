@@ -9,6 +9,8 @@
      · fact 작업 내용   → 업종별로 저장. 네이버·당근·인스타·페이스북 글에 적용
      · once 이 작업의 사실 → 규칙으로 저장하지 않는다. 이 작업의 「추가 메모」에 넣는다
    사용자가 확인하고 고른 것만 저장한다.
+   직접 쓴 지침과 어긋나면 지침도 수정할지 묻는다(지침이 이기므로, 안 고치면 규칙이 효과가 없다).
+   ⚠️ 지침은 AI 가 짚은 줄만 바꾼다. 지침 전체를 AI 가 다시 쓰게 하지 말 것 — 가격표·연락처가 들어 있다.
 
    ☠️ once 를 규칙으로 저장하지 말 것 — 한 현장의 기기·숫자가 다른 고객 글에 나온다.
    ⚠️ 저장 키는 localStorage 라 설정 백업(AppData.collect)에 저절로 담긴다.
@@ -101,12 +103,42 @@
     '- [이미 저장된 규칙]과 같은 뜻이면 뽑지 않습니다. 어긋나면 새 규칙을 뽑고 replaces 에 그 번호를 적습니다.',
     '- 모두 합쳐 6개까지만 뽑습니다.',
     '',
+    '[사용자가 쓴 지침과 비교]',
+    '- tone 과 fact 규칙이 [사용자가 쓴 지침]의 어떤 줄과 **동시에 지킬 수 없으면** conflicts 에 적습니다. 다르기만 하고 함께 지킬 수 있으면 적지 않습니다.',
+    '- g 는 지침 번호, find 는 그 지침에 글자 그대로 있는 줄(또는 줄의 일부), replace 는 새 규칙에 맞게 고친 줄입니다. 그 줄의 나머지 내용은 그대로 살립니다. 줄 전체가 필요 없어지면 replace 를 빈 문자열로 둡니다.',
+    '- tone 은 네이버 블로그 지침하고만 비교합니다.',
+    '- 이미 저장된 규칙과 같은 뜻이라도 지침과 어긋나면 뽑고, replaces 에 그 번호를 적습니다.',
+    '',
     '[출력 — 이 JSON 배열만. 설명이나 코드블록 표시 없이. 뽑을 것이 없으면 []]',
-    '[{"type":"tone","rule":"...","before":"...","after":"...","replaces":""}]'
+    '[{"type":"tone","rule":"...","before":"...","after":"...","replaces":"","conflicts":[{"g":"G1","find":"...","replace":"..."}]}]'
   ].join('\n');
 
   var PRIVATE = /01\d[-\s.]?\d{3,4}[-\s.]?\d{4}|\d+\s*동\s*\d+\s*호|\d{3,4}\s*호/;
-  B.parse = function (raw, chId) {
+  /* 지침에서 실제로 찾아지는 것만 남긴다 */
+  function conflictsOf(x, guides) {
+    if (x.type === 'once' || !Array.isArray(x.conflicts)) return [];
+    return x.conflicts.map(function (c) {
+      var i = parseInt(String((c && c.g) || '').replace(/\D/g, ''), 10) - 1, g = guides[i];
+      var find = String((c && c.find) || '').trim(), rep = String((c && c.replace) || '').trim();
+      if (!g || !find || find === rep || g.text.indexOf(find) < 0 || (x.type === 'tone' && g.ch !== 'naver')) return null;
+      return { gi: i, find: find, replace: rep };
+    }).filter(Boolean);
+  }
+  /* 짚은 곳만 바꾼다. 지운 자리에 남는 빈 글머리표 줄도 정리한다 */
+  B.patchGuide = function (text, edits) {
+    return edits.reduce(function (t, e) {
+      var i = t.indexOf(e.find);
+      if (i < 0) return t;
+      var s = t.lastIndexOf('\n', i - 1) + 1, n = t.indexOf('\n', i + e.find.length);
+      if (n < 0) n = t.length;
+      var pre = t.slice(s, i), post = t.slice(i + e.find.length, n), rep = e.replace;
+      if (/^\s*[-*•]\s*$/.test(pre)) rep = rep.replace(/^[-*•]\s*/, '');      // 글머리표가 두 번 붙지 않게
+      var line = pre + rep + post;
+      if (!line.replace(/[-*•\s]/g, '')) return t.slice(0, s) + t.slice(Math.min(n + 1, t.length));
+      return t.slice(0, s) + line + t.slice(n);
+    }, text);
+  };
+  B.parse = function (raw, chId, guides) {
     var t = String(raw || ''), a = t.indexOf('['), b = t.lastIndexOf(']');
     if (a < 0 || b < a) throw new Error('응답 형식 오류');
     return JSON.parse(t.slice(a, b + 1)).filter(function (x) {
@@ -115,7 +147,7 @@
         !PRIVATE.test([x.rule, x.before, x.after].join(' '));
     }).slice(0, 6).map(function (x) {
       var cut = function (v, n) { return String(v || '').replace(/\s+/g, ' ').trim().slice(0, n); };
-      return { type: x.type, rule: cut(x.rule, 120), before: cut(x.before, 60), after: cut(x.after, 60), replaces: cut(x.replaces, 4) };
+      return { type: x.type, rule: cut(x.rule, 120), before: cut(x.before, 60), after: cut(x.after, 60), replaces: cut(x.replaces, 4), conflicts: conflictsOf(x, guides || []) };
     });
   };
   async function analyze(o, pairs) {
@@ -128,8 +160,12 @@
     });
     if (o.asks && o.asks.length) L.push('', '[사용자가 AI 에게 고쳐 달라고 적은 말]', o.asks.map(function (x) { return '- ' + x.slice(0, 300); }).join('\n'));
     if (old.length) L.push('', '[이미 저장된 규칙]', old.join('\n'));
-    var raw = await ClaudeAI.callClaude({ max_tokens: 1200, system: SYS, messages: [{ role: 'user', content: L.join('\n') }] });
-    return B.parse(raw, o.chId);
+    if (o.guides.length) {
+      L.push('', '[사용자가 쓴 지침]');
+      o.guides.forEach(function (g, i) { L.push('<G' + (i + 1) + ' ' + g.label + '>', g.text.slice(0, 3000), '</G' + (i + 1) + '>'); });
+    }
+    var raw = await ClaudeAI.callClaude({ max_tokens: 1800, system: SYS, messages: [{ role: 'user', content: L.join('\n') }] });
+    return B.parse(raw, o.chId, o.guides);
   }
 
   /* 고른 규칙 저장. 어긋나는 옛 규칙(replaces)은 지운다 */
@@ -160,6 +196,7 @@
     var pairs = B.diff(o.base, o.text);
     if (!pairs.length && !(o.asks && o.asks.length)) return false;
     o.pfId = curPf();
+    o.guides = ClaudeAI.writtenGuides(o.pfId);
     var ov = ClaudeAI._overlay('<div id="blBox"></div>', 870), box = ov.querySelector('#blBox'), gone = false;
     var close = function () { gone = true; if (ov.parentNode) ov.parentNode.removeChild(ov); };
     var head = '<div style="font-size:16px;font-weight:800;margin-bottom:6px;">고친 내용을 다음 글에 반영할까요?</div>';
@@ -204,11 +241,53 @@
       box.querySelector('#blOk').onclick = function () {
         var pick = [];
         box.querySelectorAll('.blChk').forEach(function (c) { if (c.checked) pick.push(items[+c.getAttribute('data-i')]); });
-        close();
-        if (!pick.length) return;
-        B.apply(pick, o.pfId);
-        addMemo(pick.filter(function (x) { return x.type === 'once'; }));
-        toast('다음 글부터 반영합니다');
+        if (!pick.length) { close(); return; }
+        if (pick.some(function (x) { return x.conflicts.length; })) askGuide(pick);
+        else finish(pick, '다음 글부터 반영합니다');
+      };
+    }
+    function finish(pick, msg) {
+      close();
+      B.apply(pick, o.pfId);
+      addMemo(pick.filter(function (x) { return x.type === 'once'; }));
+      toast(msg);
+    }
+    /* 고른 규칙이 직접 쓴 지침과 어긋날 때 — 바뀔 줄을 보여 주고 묻는다 */
+    function askGuide(pick) {
+      var by = {};
+      pick.forEach(function (x) {
+        x.conflicts.forEach(function (c) {
+          var a = by[c.gi] = by[c.gi] || [];
+          if (!a.some(function (e) { return e.find === c.find; })) a.push(c);
+        });
+      });
+      var ids = Object.keys(by), can = ids.filter(function (i) { return !o.guides[i].locked; });
+      box.innerHTML = '<div style="font-size:16px;font-weight:800;margin-bottom:6px;">' + (can.length ? '지침도 수정할까요?' : '팀 지침과 다릅니다') + '</div>' +
+        '<div style="font-size:12px;color:var(--mu);line-height:1.6;">반영할 내용이 저장된 지침과 다릅니다. ' +
+        (can.length ? '지침을 수정하지 않으면 지침이 우선하므로, 해당 내용은 반영하지 않습니다.' : '팀장이 관리하는 지침이 우선하므로, 해당 내용은 반영하지 않습니다.') + '</div>' +
+        ids.map(function (i) {
+          var g = o.guides[i];
+          return '<div style="font-size:12px;font-weight:800;margin:12px 0 4px;">' + esc(g.label) + ' 지침' + (g.locked ? ' (팀장이 관리 — 수정할 수 없음)' : '') + '</div>' +
+            by[i].map(function (e) {
+              return '<div style="font-size:12px;color:#b91c1c;text-decoration:line-through;background:#fef2f2;border-radius:6px;padding:6px 8px;">' + esc(e.find) + '</div>' +
+                (g.locked ? '' : '<div style="font-size:12px;color:#166534;background:#f0fdf4;border-radius:6px;padding:6px 8px;margin:4px 0 8px;">' + (esc(e.replace) || '(이 내용을 지움)') + '</div>');
+            }).join('');
+        }).join('') +
+        '<div style="display:flex;gap:8px;margin-top:14px;">' + (can.length ? btn('blGo', '지침 수정', 'b-blue', 2) + btn('blKeep', '지침 유지', 'b-ghost', 1) : btn('blKeep', '확인', 'b-blue', 1)) + '</div>';
+      var rest = pick.filter(function (x) { return !x.conflicts.length; });
+      box.querySelector('#blKeep').onclick = function () {
+        if (rest.length) finish(rest, '지침과 다른 내용을 빼고 반영합니다');
+        else { close(); toast('지침을 그대로 유지합니다'); }
+      };
+      if (can.length) box.querySelector('#blGo').onclick = function () {
+        can.forEach(function (i) {
+          var g = o.guides[i];
+          ClaudeAI.updateGuide(g.ch, g.pf, B.patchGuide(g.text, by[i]));
+        });
+        /* 고칠 수 없는 팀 지침하고만 부딪히는 규칙은 저장해도 효과가 없다 */
+        finish(pick.filter(function (x) {
+          return !x.conflicts.length || x.conflicts.some(function (c) { return !o.guides[c.gi].locked; });
+        }), '지침을 수정했습니다. 다음 글부터 반영합니다');
       };
     }
     run();

@@ -18,7 +18,7 @@
 ═══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
-  var B = window.BlogLearn = { MAX: 10 };
+  var B = window.BlogLearn = { MAX: 10, WAIT_MS: 25000 };
   var TONE_LS = 'ai_blog_tone_rules', FACT_LS = 'ai_blog_fact_rules', OFF_LS = 'ai_blog_learn_off';
   var SNS = { naver: 1, daangn: 1, insta: 1, facebook: 1 };
   var TITLE = { tone: '말투', fact: '작업 내용', once: '이 작업' };
@@ -234,32 +234,40 @@
     o.pfId = curPf();
     o.guides = ClaudeAI.writtenGuides(o.pfId);
     o.at = where();
-    analyze(o, pairs).then(function (items) {
+    /* 확인하는 몇 초 동안 화면을 막고 안내한다(2026-12-23 사용자 요청).
+       뒤에서 돌리면 다른 창을 쓰는 도중에 「지침도 수정할까요?」가 떠서 무엇을 묻는지 알 수 없다. */
+    showOverlay('고친 내용을 AI가 확인하고 있습니다');
+    var stop = startBusyProgress(['다음 글에 반영할 내용을 찾는 중입니다...', '저장된 지침과 비교하는 중입니다...', '잠시만 기다려 주세요...'], { runSec: 12 });
+    /* 글은 이미 저장됐다. 신호가 약한 현장에서 오래 붙잡지 않도록 WAIT_MS 가 지나면 건너뛴다 */
+    var timer = 0;
+    var late = new Promise(function (res, rej) {
+      timer = setTimeout(function () { ClaudeAI.cancel(); rej(new Error('시간 초과')); }, B.WAIT_MS);
+    });
+    var done = function () { clearTimeout(timer); stop(); hideOverlay(); };
+    Promise.race([analyze(o, pairs), late]).then(function (items) {
+      done();
       var hit = items.filter(function (x) { return x.conflicts.length; });
       finish(o, items.filter(function (x) { return !x.conflicts.length; }));
-      if (hit.length) whenFree(function () { askGuide(o, hit); });
-    }).catch(function (e) { console.warn('[BlogLearn] 학습 건너뜀', e && e.message); });
+      var asked = hit.length && askGuide(o, hit);
+      if (!asked && items.length === hit.length) toast('글을 저장했습니다. 새로 반영할 내용은 없습니다');
+    }).catch(function (e) {
+      done();
+      console.warn('[BlogLearn] 학습 건너뜀', e && e.message);
+      toast('글은 저장했습니다. 고친 내용은 확인하지 못했습니다', 'err');
+    });
     return true;
   };
   function where() {
     return [typeof currentFolderName !== 'undefined' && currentFolderName, typeof currentWorkId !== 'undefined' && currentWorkId].join('|');
   }
-  /* ⚠️ 분석하는 몇 초 사이에 다른 작업을 열 수 있다. 메모와 예시 글은 열린 작업에 붙으므로 그때는 넣지 않는다. */
+  /* 메모와 예시 글은 열린 작업에 붙는다 — 그 사이 작업이 바뀌었으면 넣지 않는다 */
   function finish(o, items) {
     var rules = items.filter(function (x) { return x.type !== 'once'; }), same = where() === o.at;
     if (same && !o.mix) addMemo(items.filter(function (x) { return x.type === 'once'; }));
-    if (!rules.length) return;
+    if (!rules.length) { if (items.length) toast('고친 내용을 이 작업의 추가 메모에 저장했습니다'); return; }
     B.apply(rules, o.pfId);
     if (rules.some(function (x) { return x.type === 'tone'; }) && curPf() === o.pfId) ClaudeAI.saveStyleSample(o.base, o.text);
     toast('고친 내용을 다음 글부터 반영합니다');
-  }
-  /* 다른 창을 쓰는 중이면 닫힐 때까지 기다린다(최대 5분) */
-  function whenFree(fn) {
-    var n = 0;
-    (function tick() {
-      if (!document.querySelector('.ov-lock')) return fn();
-      if (n++ < 300) setTimeout(tick, 1000);
-    })();
   }
   /* 「지침 유지」를 고른 줄 — 같은 줄로 다시 묻지 않는다. 그 줄을 고치면 글자가 달라져 다시 묻는다. */
   var KEEP_LS = 'ai_blog_guide_keep';
@@ -288,7 +296,7 @@
       });
     });
     var ids = Object.keys(by);
-    if (!ids.length) return;
+    if (!ids.length) return false;
     var ov = ClaudeAI._overlay('<div id="blBox"></div>', 870), box = ov.querySelector('#blBox');
     var close = function () { if (ov.parentNode) ov.parentNode.removeChild(ov); };
     box.innerHTML = '<div style="font-size:16px;font-weight:800;margin-bottom:6px;">지침도 수정할까요?</div>' +
@@ -314,6 +322,7 @@
       });
       finish(o, items.filter(function (x) { return x.conflicts.some(function (c) { return by[c.gi]; }); }));
     };
+    return true;
   }
 
   /* ── 글을 만들 때 붙이는 규칙 ───────────────────────── */

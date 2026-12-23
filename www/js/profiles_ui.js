@@ -835,14 +835,15 @@
                               : '업종을 바꿨습니다 — 저장하면 이 작업에 반영됩니다', 'ok');
     } catch (e) { toast('업종을 바꿨습니다', 'ok'); }
   };
-  U.openSwitcher = function () {
+  /* after: 업종을 고른 뒤 이어서 할 일 (글쓰기의 「업종 수정」) */
+  U.openSwitcher = function (after) {
     Profiles.ensure();
     var _rv = Profiles.resolvedForWork && Profiles.resolvedForWork();
     var curId = (_rv && _rv.id) || window._workProfileId || Profiles.currentId();
     U.openManager({
       mode: 'pick',
       currentId: curId,
-      onPick: function (id) { U.applyWorkProfile(id); }
+      onPick: function (id) { U.applyWorkProfile(id); if (typeof after === 'function') after(); }
     });
   };
 

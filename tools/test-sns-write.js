@@ -74,9 +74,18 @@ const boom = () => { throw new Error('서버 오류'); };
   });
   await chk('업종 확인: 분명히 다르다고 답할 때만 막는다', () => {
     vm.runInContext(cut('  function parseInd(', '  /* 돌려주는 값: null = 맞음'), ctx);
-    must(ctx.parseInd('```json\n{"match":false,"seen":"에어컨","work":2}\n```', 3).work === 2);
+    must(ctx.parseInd('```json\n{"match":false,"seen":"에어컨","works":[2,2,9]}\n```', 3).works.join() === '2');
     ['{"match":true}', '모르겠습니다', '{"match":false}', '{깨짐}', ''].forEach(x => must(ctx.parseInd(x, 1) === null, x));
-    must(ctx.parseInd('{"match":false,"seen":"에어컨","work":9}', 1).work === 1);
+    must(ctx.parseInd('{"match":false,"seen":"에어컨","works":9}', 1).works.join() === '1');
+  });
+  await chk('그대로 작성: 내 업종에 맞는 것이 있으면 그 업종으로, 일부 작업만 다르면 두 이름을 함께 쓴다', async () => {
+    let as = null, seen = []; ctx.Profiles = { list: () => [{ id: 'a', name: '세탁기청소' }, { id: 'b', name: '에어컨청소' }], writeAs: p => { as = p; } };
+    must(ctx.asProfile({ seen: '에어컨', works: [1], fit: '에어컨청소' }, '세탁기청소', 1).id === 'b');
+    must(ctx.asProfile({ seen: '에어컨', works: [1], fit: '' }, '세탁기청소', 1).name === '에어컨');
+    must(ctx.asProfile({ seen: '에어컨', works: [2], fit: '에어컨청소' }, '세탁기청소', 2).name === '세탁기청소·에어컨');
+    blog = () => { seen.push(as && as.id); return 'x'; }; await ctx.runSnsJob({ paid: {}, as: { id: 'b' } }, ['naver']); must(seen[0] === 'b' && as === null);
+    blog = boom; await ctx.runSnsJob({ paid: {}, as: { id: 'b' } }, ['naver']); must(as === null, '실패 뒤에도 풀려야 한다');
+    delete ctx.Profiles;
   });
   await chk('작업 파일에는 글을 차례대로 쓴다', () => must(/_postsQ\.then\(function \(\) \{ return writePostsToFolder/.test(src)));
   await chk('빈 블로그 글은 실패로 보고 차감하지 않는다', async () => {

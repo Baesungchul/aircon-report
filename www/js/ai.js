@@ -1730,10 +1730,10 @@
     return { texts: texts, cut: cut, raw: String(out || '').replace(/\s+/g, ' ').trim() };
   }
   /* ★ 2026-12-24 업종 확인 (사용자 신고: 에어컨 작업에 업종을 세탁기청소로 넣었더니 에어컨 사진을 보고 세탁기 글을 썼다)
-       글을 만들기 전에 사진·작업 정보가 업종과 맞는지 묻는다. 다르면 만들지 않고 알린다.
+       글을 만들기 전에 사진·작업 정보가 업종과 맞는지 묻는다. 다르면 업종을 수정할지, 업종은 두고 실제 작업에 맞춰 쓸지 고르게 한다.
        · 글쓰기 요청 안에서 함께 시키지 않는 이유: 블로그와 SNS 가 따로 판단해 한쪽만 통과할 수 있다
        · 확인에 실패하면(신호 없음 등) 막지 않는다. 한 번 맞다고 나온 작업은 다시 묻지 않는다 */
-  var _indOk = {}, IND_WAIT_MS = 15000;
+  var _indOk = {}, _indAs = {}, IND_WAIT_MS = 15000;
   function indKey(job) {
     var w = job.works ? job.works.map(function (x) { return x.folder || x.id || x.apt; }).join('+')
       : [typeof currentFolderName !== 'undefined' && currentFolderName, typeof currentWorkId !== 'undefined' && currentWorkId].join('|');
@@ -1743,14 +1743,22 @@
     var m = String(raw || '').match(/\{[\s\S]*\}/), r = null;
     try { r = m && JSON.parse(m[0]); } catch (e) {}
     if (!r || r.match !== false || !String(r.seen || '').trim()) return null;      // 애매하면 막지 않는다
-    return { seen: String(r.seen).trim().slice(0, 30), work: r.work >= 1 && r.work <= n ? Math.floor(r.work) : 1 };
+    var w = [].concat(r.works || []).map(Number).filter(function (x, i, a) { return x >= 1 && x <= n && x % 1 === 0 && a.indexOf(x) === i; });
+    return { seen: String(r.seen).trim().slice(0, 30), works: w.length ? w : [1], fit: String(r.fit || '').trim() };
   }
-  /* 돌려주는 값: null = 맞음, { seen, work } = 다름 */
+  /* 「그대로 작성」 때 쓸 업종. 내 업종에 맞는 것이 있으면 그 지침까지 쓰고, 없으면 이름만 빌린다(지침은 기본값) */
+  function asProfile(bad, ind, n) {
+    var hit = null;
+    try { hit = bad.fit && bad.works.length === n && Profiles.list().filter(function (p) { return p.name === bad.fit && p.name !== ind; })[0]; } catch (e) {}
+    return hit || { id: '_as', name: bad.works.length === n ? bad.seen : ind + '·' + bad.seen, stageLabel: '' };
+  }
+  /* 돌려주는 값: null = 맞음, { seen, works, fit } = 다름 */
   async function checkIndustry(job) {
     var ind = indTokens().ind, n = job.works ? job.works.length : 1;
     if (/^(현장|기본|기타)$/.test(ind.trim())) { job.chk = 'skip'; return null; }   // 업종을 정하지 않은 작업
     var k = indKey(job), content = [], timer = 0;
     job.chk = 'done';
+    job.as = _indAs[k] || null;
     if (_indOk[k]) return null;
     try {
       if (job.works) {
@@ -1762,34 +1770,43 @@
       } else (await collectWorkImages(4, null, 512)).forEach(function (im) {
         content.push({ type: 'image', source: { type: 'base64', media_type: im.media_type, data: im.data } });
       });
-      content.push({ type: 'text', text: '[등록된 업종]\n' + ind + '\n\n[작업 정보]\n' + (job.works ? mixMetaText(job.works) : currentWorkMeta().text) + '\n\n이 작업이 등록된 업종과 맞는지 판단해 JSON 하나만 답해줘.' });
+      content.push({ type: 'text', text: '[등록된 업종]\n' + ind + '\n\n[내 업종 목록]\n' + Profiles.list().map(function (p) { return p.name; }).filter(Boolean).join(', ') + '\n\n[작업 정보]\n' + (job.works ? mixMetaText(job.works) : currentWorkMeta().text) + '\n\n이 작업이 등록된 업종과 맞는지 판단해 JSON 하나만 답해줘.' });
       var late = new Promise(function (res, rej) { timer = setTimeout(function () { rej(new Error('시간 초과')); }, IND_WAIT_MS); });
-      var bad = parseInd(await Promise.race([late, callClaude({ max_tokens: 150, system: [
+      var bad = parseInd(await Promise.race([late, callClaude({ max_tokens: 200, system: [
         '작업 기록에 업종이 잘못 등록되었는지 확인합니다. 작업한 물건이나 장소가 등록된 업종과 분명히 다를 때만 다르다고 답합니다.',
         '- 예: 업종은 세탁기 청소인데 사진과 작업 정보가 에어컨이면 다릅니다.',
         '- 분해한 부품만 보여 무엇인지 확실하지 않거나, 업종이 여러 물건을 포함할 수 있으면(가전 청소, 입주 청소 등) 맞는 것으로 봅니다.',
         '- 같은 물건이면 청소·설치·수리의 차이는 따지지 않습니다.',
         '- 현장 이름이나 배경에 함께 찍힌 물건만으로 다르다고 하지 않습니다.',
-        '맞으면 {"match":true}, 다르면 {"match":false,"seen":"실제로 작업한 물건이나 장소(짧은 명사)","work":다른 작업의 번호} 만 출력합니다.'
+        '맞으면 {"match":true}, 다르면 {"match":false,"seen":"실제로 작업한 물건이나 장소(짧은 명사)","works":[업종과 다른 작업의 번호],"fit":"[내 업종 목록]에서 실제 작업에 맞는 이름 그대로, 없으면 빈 값"} 만 출력합니다.'
       ].join('\n'), messages: [{ role: 'user', content: content }] })]), n);
       if (!bad) _indOk[k] = 1;
       return bad;
     } catch (e) { job.chk = 'skip'; console.warn('[업종 확인] 건너뜀', e && e.message); return null; }
     finally { clearTimeout(timer); }
   }
-  /* 알림. onGo = 「그대로 작성」 (AI 판단이 틀렸을 때) */
+  /* 업종이 다를 때 고르는 창. 어느 쪽이든 고르면 바로 이어서 글을 만든다(onGo).
+     AI 판단이 틀렸으면 「업종 수정」에서 지금 업종을 다시 고르면 된다. */
   function showIndWarn(bad, job, onGo) {
-    var ind = indTokens().ind, w = job.works && job.works[bad.work - 1];
-    var ov = overlayShell('<div style="font-size:16px;font-weight:800;margin-bottom:8px;">업종이 잘못 등록된 것 같습니다</div>' +
-      '<div style="font-size:13px;line-height:1.7;margin-bottom:10px;">' + (w ? '작업: <b>' + esc(w.apt || '(작업명 미입력)') + '</b><br>' : '') +
+    var ind = indTokens().ind, n = job.works ? job.works.length : 1, as = asProfile(bad, ind, n);
+    var names = job.works ? bad.works.map(function (i) { return job.works[i - 1].apt || '(작업명 미입력)'; }).join(', ') : '';
+    var ov = overlayShell('<div style="font-size:16px;font-weight:800;margin-bottom:8px;">업종이 실제 작업과 다릅니다</div>' +
+      '<div style="font-size:13px;line-height:1.7;margin-bottom:12px;">' + (names ? '작업: <b>' + esc(names) + '</b><br>' : '') +
         '등록된 업종: <b>' + esc(ind) + '</b><br>사진·작업 정보: <b>' + esc(bad.seen) + '</b></div>' +
-      '<div style="font-size:12px;color:var(--mu);line-height:1.6;margin-bottom:14px;">글은 만들지 않았고 횟수도 차감되지 않았습니다. 작업 화면 오른쪽 위에서 업종을 바꾼 뒤 다시 만들어 주세요.</div>' +
-      '<div style="display:flex;gap:8px;"><button class="btn b-blue" id="indClose" style="flex:2;justify-content:center;">확인</button>' +
-      '<button class="btn b-ghost" id="indGo" style="flex:1;justify-content:center;white-space:nowrap;">그대로 작성</button></div>', 862);
+      (n > 1 ? '' : '<button class="btn b-blue" id="indFix" style="width:100%;justify-content:center;">업종 수정</button>' +
+        '<div style="font-size:12px;color:var(--mu);line-height:1.6;margin:4px 0 12px;">업종을 고르면 그 업종으로 글을 만듭니다.</div>') +
+      '<button class="btn b-ghost" id="indGo" style="width:100%;justify-content:center;">그대로 작성</button>' +
+      '<div style="font-size:12px;color:var(--mu);line-height:1.6;margin:4px 0 12px;">등록된 업종은 바꾸지 않고, 글은 <b>' + esc(as.name) + '</b> 작업으로 씁니다.</div>' +
+      (n > 1 ? '<div style="font-size:12px;color:var(--mu);line-height:1.6;margin-bottom:12px;">업종을 수정하려면 해당 작업을 열어 작업 화면 오른쪽 위에서 바꿔 주세요.</div>' : '') +
+      '<button class="btn b-ghost" id="indClose" style="width:100%;justify-content:center;">취소</button>', 862);
     var close = function () { if (ov.parentNode) ov.parentNode.removeChild(ov); };
     ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
     ov.querySelector('#indClose').onclick = close;
-    ov.querySelector('#indGo').onclick = function () { close(); _indOk[indKey(job)] = 1; onGo(); };
+    ov.querySelector('#indGo').onclick = function () { var k = indKey(job); close(); _indOk[k] = 1; _indAs[k] = as; onGo(); };
+    var fix = ov.querySelector('#indFix');
+    if (fix) fix.onclick = function () {
+      ProfilesUI.openSwitcher(function () { var k = indKey(job); close(); _indOk[k] = 1; delete _indAs[k]; onGo(); });
+    };
   }
   /* 구분 줄로 나눈다. 플랫폼이 하나인데 구분 줄이 없으면 전체가 그 글이다 */
   function splitSns(out, chs) {
@@ -1828,10 +1845,12 @@
       set: function (k, st) {
         if (!row[k]) return;
         row[k].textContent = STEP_TX[st];
-        row[k].style.color = st === 'done' ? 'var(--ac,#0f766e)' : st === 'fail' ? '#b91c1c' : 'var(--mu)';
+        row[k].style.color = st === 'done' ? 'var(--ac,#0f766e)' : st === 'fail' ? '#b91c1c' : st === 'wait' || st === 'skip' ? 'var(--mu)' : '#b45309';
         row[k].style.fontWeight = st === 'wait' || st === 'skip' ? '500' : '800';
       },
-      close: function () { stop(); box.remove(); hideOverlay(); }
+      close: function () { stop(); box.remove(); hideOverlay(); },
+      /* 마지막 글이 완료되는 순간 창이 닫히면 「완료」를 볼 수 없다 */
+      end: function () { setProg(100, ''); return new Promise(function (r) { setTimeout(function () { me.close(); r(); }, 900); }); }
     };
     if (withCheck) me.set('check', 'check');
     chs.forEach(function (k) { me.set(k, withCheck ? 'wait' : 'run'); });
@@ -1840,6 +1859,12 @@
   /* 고른 플랫폼 글을 동시에 만든다. 한쪽이 실패해도 나머지는 남긴다.
      돌려주는 값: { ch: { text, mix, cut } | { err } }. 횟수는 묶음마다 처음 성공했을 때 한 번만 센다. */
   async function runSnsJob(job, chs) {
+    var as = job.as && window.Profiles && Profiles.writeAs;
+    if (as) Profiles.writeAs(job.as);
+    try { return await runSnsParts(job, chs); }
+    finally { if (as) Profiles.writeAs(null); }
+  }
+  async function runSnsParts(job, chs) {
     var res = {}, sns = chs.filter(function (k) { return k !== 'naver'; }), run = [];
     var show = function (ks, st) { if (job.on) ks.forEach(function (k) { job.on(k, st || (res[k].err ? 'fail' : 'done')); }); };
     show(chs, 'run');
@@ -2683,7 +2708,7 @@
       var res = {};
       try { res = await runSnsJob(tabs.job, again.map(function (x) { return x.ch; })); }
       catch (e) { again.forEach(function (x) { res[x.ch] = { err: (e && e.message) || '알 수 없는 오류' }; }); }
-      steps.close();
+      await steps.end();
       again.forEach(function (x) { takeResult(x, res[x.ch]); });
       gone();
       openTab(tabs, tabs.cur);
@@ -2691,6 +2716,7 @@
   }
   /* 창을 닫을 때 고친 글을 모아 한 번만 확인한다 */
   function endTabs(tabs) {
+    if (tabs.job.as) return;      // 등록된 업종과 다르게 쓴 글 — 그 업종의 규칙으로 배우면 안 된다
     var parts = tabs.items.filter(function (it) { return it.ctx && it.ctx.base && String(it.text || '').trim(); })
       .map(learnPart).concat(tabs.old || []);
     try { if (parts.length && window.BlogLearn) BlogLearn.offer({ parts: parts, mix: !!tabs.job.works }); } catch (e) { console.warn('[BlogLearn]', e && e.message); }
@@ -3172,7 +3198,7 @@
         }
         res = await runSnsJob(job, chs);
       } catch (e) { res = null; toast('생성 실패: ' + (e && e.message), 'err'); }
-      steps.close();
+      if (res) await steps.end(); else steps.close();
       if (!res) return;
       /* 모두 실패하면 입력한 내용을 잃지 않게 창을 그대로 둔다 */
       if (chs.every(function (k) { return res[k].err; })) { toast('생성 실패: ' + res[chs[0]].err, 'err'); return; }

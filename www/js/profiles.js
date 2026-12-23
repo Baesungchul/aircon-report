@@ -440,7 +440,12 @@
              (상대가 '조명 설치' 작업을 공유했고 나도 '조명 설치'가 있으면 내 조명 지침을 쓴다)
           ③ 그래도 없으면 지금 쓰는 업종
         상대의 지침·양식은 애초에 내 폰에 없으므로 '내 것'으로 떨어지는 게 맞다. */
+  /* ★ 2026-12-24 글쓰기 「그대로 작성」 — 등록된 업종은 두고 이 업종으로 글만 쓴다.
+       ⚠️ 글을 만드는 동안에만 켠다(ai.js runSnsJob). 저장·표시 쪽은 이 값을 보지 않는다. */
+  var _writeAs = null;
+  P.writeAs = function (pf) { _writeAs = pf || null; };
   P.forCurrentWork = function () {
+    if (_writeAs) return _writeAs;
     return P.resolvedForWork() || P.current();
   };
 

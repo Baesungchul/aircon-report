@@ -33,7 +33,8 @@
     'claude_api_key': 1,          // 비밀키는 평문 파일로 내보내지 않음
     'ac_workid_migration_v1': 1,
     'verGateSeen': 1,
-    'ac_appdata_restored_at': 1
+    'ac_appdata_restored_at': 1,
+    'ai_guide_history': 1         // 지침 수정 기록 — 이 폰에만 둔다(guide_history.js 머리말)
   };
   // 복원하지 않을 키 (백업엔 있지만 되돌리면 곤란한 것)
   var NO_RESTORE = { 'ac_onboarding_done_v2': 1 };

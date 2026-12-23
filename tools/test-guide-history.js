@@ -1,0 +1,29 @@
+/* tools/test-guide-history.js — 지침 수정 기록 (www/js/guide_history.js) */
+'use strict';
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const rd = (f) => fs.readFileSync(path.join(__dirname, '..', 'www', 'js', f), 'utf8');
+let bad = 0, ok = 0;
+function chk(n, f) { try { f(); ok++; console.log('  ✅ ' + n); } catch (e) { bad++; console.log('  ❌ ' + n + ' — ' + e.message); } }
+const must = (c, m) => { if (!c) throw new Error(m || '조건 불일치'); };
+const st = {};
+const ctx = { console: { log() {}, warn() {} }, localStorage: { getItem: (k) => k in st ? st[k] : null, setItem: (k, v) => { st[k] = String(v); } } };
+ctx.window = ctx; vm.createContext(ctx); vm.runInContext(rd('guide_history.js'), ctx);
+const H = ctx.GuideHistory;
+const vs = (k) => H.list(k).map(x => x.v);
+console.log('\n[지침 수정 기록]');
+chk('첫 수정 때 수정 전 지침도 남는다', () => { H.note('a', '원래', '새것', 'edit'); must(vs('a').join() === '원래,새것'); });
+chk('저장한 적 없던 때는 기본 지침으로 남는다', () => { H.note('b', null, 'x'); must(H.list('b')[0].v === null); });
+chk('바뀐 것이 없으면 남기지 않는다', () => { H.note('a', '새것', '새것'); must(H.list('a').length === 2); });
+chk('되돌리기 전 지침도 남아 다시 고를 수 있다', () => { H.note('a', '새것', '원래', 'restore'); must(vs('a').join() === '원래,새것,원래'); });
+chk('기록 밖에서 바뀐 지침도 잃지 않는다', () => { H.note('a', '밖에서', '다음'); must(vs('a').slice(-2).join() === '밖에서,다음'); });
+chk('지침마다 최근 10개만 남고, 다른 지침 기록은 그대로다', () => {
+  for (let i = 0; i < 30; i++) H.note('a', i ? 'v' + (i - 1) : '다음', 'v' + i);
+  must(H.list('a').length === 10 && vs('a').pop() === 'v29', H.list('a').length); must(H.list('b').length === 2);
+});
+chk('전체 용량을 넘지 않는다', () => {
+  let p = null; for (let i = 0; i < 60; i++) { const v = i + 'ㄱ'.repeat(6000); H.note('k' + (i % 6), p, v); p = null; }
+  must(st.ai_guide_history.length < 230000, st.ai_guide_history.length);
+});
+chk('서버 백업에 넣지 않는다', () => must(/SKIP_KEYS = \{[^}]*'ai_guide_history'/.test(rd('appdata_backup.js'))));
+chk('지침이 저장되는 두 경로(직접·팀)가 모두 기록한다', () => must((rd('ai.js').match(/GuideHistory\.note\(/g) || []).length === 2));
+console.log((bad ? '❌ 실패 ' + bad : '✅ 통과') + ' / ' + ok + '건'); process.exit(bad ? 1 : 0);

@@ -282,7 +282,7 @@
       if (can.length) box.querySelector('#blGo').onclick = function () {
         can.forEach(function (i) {
           var g = o.guides[i];
-          ClaudeAI.updateGuide(g.ch, g.pf, B.patchGuide(g.text, by[i]));
+          ClaudeAI.updateGuide(g.ch, g.pf, B.patchGuide(g.text, by[i]), 'learn');
         });
         /* 고칠 수 없는 팀 지침하고만 부딪히는 규칙은 저장해도 효과가 없다 */
         finish(pick.filter(function (x) {

@@ -1158,7 +1158,14 @@
       return v || '';
     } catch (e) { return ''; }
   }
-  function setChGuide(id, v, pfId) { try { localStorage.setItem(chGuideKey(id, pfId), v || ''); } catch (e) {} }
+  /* why: 수정 기록에 남길 이유 (guide_history.js WHY) */
+  function setChGuide(id, v, pfId, why) {
+    try {
+      var k = chGuideKey(id, pfId), old = localStorage.getItem(k);
+      localStorage.setItem(k, v || '');
+      if (window.GuideHistory) GuideHistory.note(k, old, v || '', why);
+    } catch (e) {}
+  }
   ClaudeAI.hasChGuide = hasChGuide;
 
   /* ═══ ⭐ 2026-08-24 팀 지침 공유 ═══════════════════════════════
@@ -1215,6 +1222,7 @@
         }
         localStorage.setItem(k, incoming);
         localStorage.setItem(tk, incoming);
+        if (window.GuideHistory) GuideHistory.note(k, mine, incoming, 'team');
         r.applied++;
       } catch (e) {}
     });
@@ -1473,8 +1481,8 @@
     } catch (e) {}
     return out.slice(0, 8);
   };
-  ClaudeAI.updateGuide = function (chId, pfId, text) {
-    setChGuide(chId, text, pfId);
+  ClaudeAI.updateGuide = function (chId, pfId, text, why) {
+    setChGuide(chId, text, pfId, why);
     try { if (pfId && window.CloudTeams && CloudTeams.refreshIndustryGuides) CloudTeams.refreshIndustryGuides(pfId); } catch (e) {}
   };
   function guideBlocks(chId, guide) {
@@ -1923,6 +1931,9 @@
     /* ★ 2026-12-23 글을 고쳐 가며 학습한 말투·작업 내용 (blog_learn.js) */
     var _learn = !!(window.BlogLearn && ['naver', 'daangn', 'insta', 'facebook'].indexOf(chId) >= 0);
     var _learnPf = pfId || (pf && pf.id) || '';
+    /* ★ 2026-12-23 수정 기록 — 팀장이 관리하는 지침은 되돌릴 수 없으니 띄우지 않는다 */
+    var _histKey = chGuideKey(chId, pfId);
+    var _hasHist = !_locked && !!window.GuideHistory && GuideHistory.list(_histKey).length > 1;
     function learnTx() { return '학습한 내용 (' + BlogLearn.count(_learnPf) + ')'; }
     var scopeTxt = shared
       ? '이 지침은 <b>모든 업종에 공통</b>으로 적용됩니다.'
@@ -1941,7 +1952,10 @@
         ' placeholder="' + esc(indFill(ch.guidePh, pf)) + '" style="width:100%;' +
         (_locked ? 'opacity:.75;' : '') + '">' + esc(getChGuide(chId, pfId)) + '</textarea>' +
       '<div id="aiGuideState" style="font-size:11px;font-weight:700;margin-top:7px;">' + stateHtml() + '</div>' +
-      (_learn ? '<button class="btn b-ghost b-xs" id="aiGuideLearn" style="margin-top:10px;">' + learnTx() + '</button>' : '') +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">' +
+        (_learn ? '<button class="btn b-ghost b-xs" id="aiGuideLearn">' + learnTx() + '</button>' : '') +
+        (_hasHist ? '<button class="btn b-ghost b-xs" id="aiGuideHist">수정 기록</button>' : '') +
+      '</div>' +
       '<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;">' +
         (_locked ? '' : '<button class="btn b-blue" id="aiGuideSave" style="flex:1;">저장</button>') +
         (!_locked && ch.defGuide ? '<button class="btn b-ghost" id="aiGuideDefault">기본 지침</button>' : '') +
@@ -1952,6 +1966,20 @@
     var close = function () { if (ov && ov.parentNode) ov.parentNode.removeChild(ov); };
     ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
     document.getElementById('aiGuideCancel').onclick = close;
+    var _hsBtn = document.getElementById('aiGuideHist');
+    if (_hsBtn) _hsBtn.onclick = function () {
+      GuideHistory.open({
+        key: _histKey, z: (opts.z || 862) + 1, def: indFill(ch.defGuide || '', pf), now: getChGuide(chId, pfId),
+        title: ch.label + (pf && pf.name ? ' · ' + pf.name : ''),
+        onRestore: function (t) {
+          ClaudeAI.updateGuide(chId, shared ? '' : _learnPf, t, 'restore');
+          document.getElementById('aiGuide').value = t;
+          document.getElementById('aiGuideState').innerHTML = stateHtml();
+          toast('지침을 되돌렸습니다', 'ok');
+          if (typeof opts.onSave === 'function') opts.onSave();
+        }
+      });
+    };
     var _lnBtn = document.getElementById('aiGuideLearn');
     if (_lnBtn) _lnBtn.onclick = function () {
       BlogLearn.openManager(_learnPf, (opts.z || 862) + 1, function () { _lnBtn.textContent = learnTx(); });

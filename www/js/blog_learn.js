@@ -36,10 +36,10 @@
     catch (e) { return []; }
   };
   /* why: 수정 기록에 남길 이유 (guide_history.js) */
-  B.save = function (type, arr, pfId, why) {
+  B.save = function (type, arr, pfId, why, op) {
     var k = keyOf(type, pfId), v = JSON.stringify(arr.slice(-B.MAX)), old = null;
     try { old = localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return false; }
-    if (window.GuideHistory) GuideHistory.note(k, old || '[]', v, why);
+    if (window.GuideHistory) GuideHistory.note(k, old || '[]', v, why, op);
     try { if (window.CloudBackup && CloudBackup.push) CloudBackup.push(true); } catch (e) {}
     return true;
   };
@@ -63,15 +63,26 @@
     } catch (e) {}
   }
 
-  /* 지침을 되돌릴 때, 그 지침을 바꾸게 한 규칙도 함께 뺀다(times = 지침이 학습으로 바뀐 시각들).
-     따로 되돌리게 하면 규칙이 남아 글이 그대로 나온다. 다른 때 배운 규칙은 건드리지 않는다. */
-  B.dropRulesAt = function (times, pfId) {
-    var hit = function (x) { return times.some(function (t) { return Math.abs((x.at || 0) - t) < 3000; }); };
+  /* 지침을 되돌릴 때, 그 지침과 한 번에 바뀐 규칙도 되돌린다(ops = 묶음 번호들).
+     그때 배운 규칙은 빼고, 그때 교체된 옛 규칙은 되살린다. 다른 때 배운 규칙은 건드리지 않는다. */
+  B.undoLearn = function (ops, pfId) {
+    if (!ops.length || !window.GuideHistory) return;
+    var arrOf = function (x) { try { return JSON.parse((x && x.v) || '[]'); } catch (e) { return []; } };
+    var has = function (a, r) { return a.some(function (x) { return key(x.t) === key(r.t); }); };
     ['tone', 'fact'].forEach(function (ty) {
-      var a = B.list(ty, pfId), b = a.filter(function (x) { return !hit(x); });
-      if (b.length === a.length) return;
-      B.save(ty, b, pfId, 'restore');
-      if (ty === 'tone') sampleKeys().forEach(function (k) { keepSamples(k, function (x) { return !hit(x); }); });
+      var h = GuideHistory.list(keyOf(ty, pfId)), cur = B.list(ty, pfId), changed = false;
+      for (var i = h.length - 1; i > 0; i--) {              // 나중 것부터 거꾸로
+        if (!h[i].o || ops.indexOf(h[i].o) < 0) continue;
+        var was = arrOf(h[i - 1]), now = arrOf(h[i]);
+        cur = was.filter(function (r) { return !has(now, r) && !has(cur, r); })
+          .concat(cur.filter(function (r) { return !has(now, r) || has(was, r); }));
+        changed = true;
+      }
+      if (!changed) return;
+      B.save(ty, cur, pfId, 'restore');
+      if (ty === 'tone') sampleKeys().forEach(function (k) {
+        keepSamples(k, function (x) { return !ops.some(function (o) { return x.at >= o && x.at < o + 3000; }); });
+      });
     });
   };
 
@@ -183,13 +194,13 @@
         !PRIVATE.test([x.rule, x.before, x.after].join(' '));
     }).slice(0, 6).map(function (x) {
       var cut = function (v, n) { return String(v || '').replace(/\s+/g, ' ').trim().slice(0, n); };
-      return { type: x.type, rule: cut(x.rule, 120), before: cut(x.before, 60), after: cut(x.after, 60), replaces: cut(x.replaces, 4), conflicts: conflictsOf(x, guides || []) };
+      return { type: x.type, rule: cut(x.rule, 120), before: cut(x.before, 60), after: cut(x.after, 60), replaces: String(x.replaces || '').toUpperCase().match(/[TF]\d+/g) || [], conflicts: conflictsOf(x, guides || []) };
     });
   };
   async function analyze(o, pairs) {
-    var old = [];
-    B.list('tone').forEach(function (r, i) { old.push('T' + (i + 1) + ' (tone) ' + r.t); });
-    B.list('fact', o.pfId).forEach(function (r, i) { old.push('F' + (i + 1) + ' (fact) ' + r.t); });
+    var old = [], sent = {};
+    B.list('tone').forEach(function (r, i) { sent['T' + (i + 1)] = r.t; old.push('T' + (i + 1) + ' (tone) ' + r.t); });
+    B.list('fact', o.pfId).forEach(function (r, i) { sent['F' + (i + 1)] = r.t; old.push('F' + (i + 1) + ' (fact) ' + r.t); });
     var L = ['[고친 부분]'];
     pairs.slice(0, 25).forEach(function (p, i) {
       L.push((i + 1) + '.', '처음: ' + (p.a.slice(0, 400) || '(없음 — 새로 쓴 문장)'), '고침: ' + (p.b.slice(0, 400) || '(지움)'));
@@ -201,21 +212,24 @@
       o.guides.forEach(function (g, i) { L.push('<G' + (i + 1) + ' ' + g.label + '>', g.text.slice(0, 3000), '</G' + (i + 1) + '>'); });
     }
     var raw = await ClaudeAI.callClaude({ max_tokens: 1800, system: SYS, messages: [{ role: 'user', content: L.join('\n') }] });
-    return B.parse(raw, o.chId, o.guides);
+    /* ☠️ 번호를 그대로 들고 있으면 안 된다. 규칙을 나누어 저장하는 사이 목록이 바뀌어
+         엉뚱한 규칙이 지워진다. 보낸 순간의 규칙 글자로 바꿔 둔다. */
+    return B.parse(raw, o.chId, o.guides).map(function (x) {
+      x.drop = x.replaces.map(function (n) { return n.charAt(0) === (x.type === 'tone' ? 'T' : 'F') ? sent[n] : ''; }).filter(Boolean);
+      return x;
+    });
   }
 
   /* 고른 규칙 저장. 어긋나는 옛 규칙(replaces)은 지운다 */
-  B.apply = function (items, pfId) {
+  B.apply = function (items, pfId, op) {
     ['tone', 'fact'].forEach(function (type) {
       var add = items.filter(function (x) { return x.type === type; });
       if (!add.length) return;
-      var drop = {}, pre = type === 'tone' ? 'T' : 'F';
-      add.forEach(function (x) { if (x.replaces.charAt(0) === pre) drop[x.replaces.slice(1)] = 1; });
-      var arr = B.list(type, pfId).filter(function (r, i) {
-        return !drop[i + 1] && !add.some(function (x) { return key(x.rule) === key(r.t); });
+      var arr = B.list(type, pfId).filter(function (r) {
+        return !add.some(function (x) { return key(x.rule) === key(r.t) || (x.drop || []).some(function (d) { return key(d) === key(r.t); }); });
       });
       add.forEach(function (x) { arr.push({ t: x.rule, a: x.before, b: x.after, at: Date.now() }); });
-      B.save(type, arr, pfId, 'learn');
+      B.save(type, arr, pfId, 'learn', op);
     });
   };
   function addMemo(items) {
@@ -232,10 +246,11 @@
     var pairs = B.diff(o.base, o.text);
     if (!pairs.length && !(o.asks && o.asks.length)) return false;
     o.pfId = curPf();
-    o.guides = ClaudeAI.writtenGuides(o.pfId);
+    o.guides = ClaudeAI.writtenGuides(o.chId, o.pfId);
     o.at = where();
     /* 확인하는 몇 초 동안 화면을 막고 안내한다(2026-12-23 사용자 요청).
        뒤에서 돌리면 다른 창을 쓰는 도중에 「지침도 수정할까요?」가 떠서 무엇을 묻는지 알 수 없다. */
+    if (navigator.onLine === false) { toast('글은 저장했습니다. 고친 내용은 확인하지 못했습니다', 'err'); return false; }
     showOverlay('고친 내용을 AI가 확인하고 있습니다');
     var stop = startBusyProgress(['다음 글에 반영할 내용을 찾는 중입니다...', '저장된 지침과 비교하는 중입니다...', '잠시만 기다려 주세요...'], { runSec: 12 });
     /* 글은 이미 저장됐다. 신호가 약한 현장에서 오래 붙잡지 않도록 WAIT_MS 가 지나면 건너뛴다 */
@@ -246,6 +261,13 @@
     var done = function () { clearTimeout(timer); stop(); hideOverlay(); };
     Promise.race([analyze(o, pairs), late]).then(function (items) {
       done();
+      if (o.mix) items = items.filter(function (x) { return x.type !== 'once'; });   // 어느 작업의 사실인지 알 수 없다
+      /* 팀장이 관리하는 지침은 고칠 수 없다. 작업 내용은 다른 채널에도 쓰이므로 배우고, 말투는 이 채널에만 쓰여 배울 이유가 없다 */
+      items = items.filter(function (x) {
+        if (!x.conflicts.length || !o.guides[x.conflicts[0].gi].locked) return true;
+        x.conflicts = [];
+        return x.type === 'fact';
+      });
       var hit = items.filter(function (x) { return x.conflicts.length; });
       finish(o, items.filter(function (x) { return !x.conflicts.length; }));
       var asked = hit.length && askGuide(o, hit);
@@ -261,11 +283,11 @@
     return [typeof currentFolderName !== 'undefined' && currentFolderName, typeof currentWorkId !== 'undefined' && currentWorkId].join('|');
   }
   /* 메모와 예시 글은 열린 작업에 붙는다 — 그 사이 작업이 바뀌었으면 넣지 않는다 */
-  function finish(o, items) {
+  function finish(o, items, op) {
     var rules = items.filter(function (x) { return x.type !== 'once'; }), same = where() === o.at;
-    if (same && !o.mix) addMemo(items.filter(function (x) { return x.type === 'once'; }));
-    if (!rules.length) { if (items.length) toast('고친 내용을 이 작업의 추가 메모에 저장했습니다'); return; }
-    B.apply(rules, o.pfId);
+    if (same) addMemo(items.filter(function (x) { return x.type === 'once'; }));
+    if (!rules.length) { if (items.length && same) toast('고친 내용을 이 작업의 추가 메모에 저장했습니다'); return; }
+    B.apply(rules, o.pfId, op);
     if (rules.some(function (x) { return x.type === 'tone'; }) && curPf() === o.pfId) ClaudeAI.saveStyleSample(o.base, o.text);
     toast('고친 내용을 다음 글부터 반영합니다');
   }
@@ -290,7 +312,7 @@
     var by = {};
     items.forEach(function (x) {
       x.conflicts.forEach(function (c) {
-        if (o.guides[c.gi].locked || B.kept(o.guides[c.gi], c.find)) return;   // 팀장이 관리하는 지침 · 유지하기로 한 줄
+        if (B.kept(o.guides[c.gi], c.find)) return;   // 유지하기로 한 줄
         var a = by[c.gi] = by[c.gi] || [];
         if (!a.some(function (e) { return e.find === c.find; })) a.push(c);
       });
@@ -315,12 +337,13 @@
       ids.forEach(function (i) { by[i].forEach(function (e) { B.keep(o.guides[i], e.find); }); });
     };
     box.querySelector('#blGo').onclick = function () {
+      var op = Date.now();
       close();
       ids.forEach(function (i) {
         var g = o.guides[i];
-        ClaudeAI.updateGuide(g.ch, g.pf, B.patchGuide(g.text, by[i]), 'learn');
+        ClaudeAI.updateGuide(g.ch, g.pf, B.patchGuide(g.text, by[i]), 'learn', op);
       });
-      finish(o, items.filter(function (x) { return x.conflicts.some(function (c) { return by[c.gi]; }); }));
+      finish(o, items.filter(function (x) { return x.conflicts.some(function (c) { return by[c.gi]; }); }), op);
     };
     return true;
   }

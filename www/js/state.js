@@ -518,12 +518,20 @@ if (typeof window !== 'undefined') window.checkFolderPermissionBanner = checkFol
 //   탭바(z-index:1000)보다 위에 뜬 풀스크린 팝업 중 최상단을 찾아 닫는다.
 //   (탭 패널/기존 목록 모달은 SKIP 또는 z<1000 → 각자의 기존 처리 유지)
 var _BACK_SKIP_IDS = {
-  tabbar:1, appBlock:1, camOverlay:1, toast:1, reorderFullView:1,
+  overlay:1, tabbar:1, appBlock:1, camOverlay:1, toast:1, reorderFullView:1,
   saveDlg:1, slModal:1, coModal:1, settingsModal:1, imgModal:1, pvModal:1,
   reorderModal:1, themePickerModal:1, customerModal:1, onboardingModal:1
 };
 window.closeTopPopup = function () {
   try {
+    /* ☠️ 2026-12-23 대기 창(#overlay)이 떠 있을 때 뒤로가기를 누르면 아래 best.remove() 가
+         그 요소를 통째로 지웠다. 그 뒤로는 showOverlay 가 오류를 내서 저장·글 생성까지 멈췄다.
+         → 처리 중에는 뒤로가기를 받지 않는다. */
+    var busy = document.getElementById('overlay');
+    if (busy && busy.classList.contains('show')) {
+      if (typeof showToast === 'function') showToast('처리 중입니다. 잠시만 기다려 주세요');
+      return true;
+    }
     var nodes = document.querySelectorAll('div, nav, section, aside');
     var best = null, bestZ = -1;
     for (var i = 0; i < nodes.length; i++) {

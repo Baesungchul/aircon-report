@@ -13,7 +13,7 @@
   'use strict';
   var H = window.GuideHistory = { MAX: 10, MAX_CHARS: 200000 };
   var LS = 'ai_guide_history';
-  var WHY = { base: '수정 전', edit: '직접 수정', learn: '고친 글 반영', team: '팀 지침 받음', restore: '되돌림' };
+  var WHY = { base: '수정 전', edit: '직접 수정', learn: '고친 글 반영', draft: '저장하지 않은 수정', team: '팀 지침 받음', restore: '되돌림' };
 
   function esc(s) { return String(s || '').replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function all() { try { var a = JSON.parse(localStorage.getItem(LS) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
@@ -21,13 +21,16 @@
   H.list = function (k) { return all().filter(function (x) { return x && x.k === k; }); };
 
   /* 지침이 before → after 로 바뀔 때 부른다. 실패해도 지침 저장을 막지 않는다. */
-  H.note = function (k, before, after, why) {
+  /* op: 지침과 규칙이 한 번에 바뀌었을 때 둘을 묶는 번호 (blog_learn.js undoLearn) */
+  H.note = function (k, before, after, why, op) {
     if (before === after) return;
     try {
       var a = all(), mine = a.filter(function (x) { return x.k === k; }), last = mine[mine.length - 1], now = Date.now();
       /* 첫 기록이거나, 복원처럼 여기를 거치지 않고 바뀐 값이면 바뀌기 전 것도 남긴다 */
       if (!last || last.v !== before) a.push({ k: k, v: before, at: last ? now - 1 : 0, w: 'base' });
-      a.push({ k: k, v: after, at: now, w: why || 'edit' });
+      var e = { k: k, v: after, at: now, w: why || 'edit' };
+      if (op) e.o = op;
+      a.push(e);
       var n = a.filter(function (x) { return x.k === k; }).length;
       a = a.filter(function (x) { return x.k !== k || n-- <= H.MAX; });
       var size = a.reduce(function (s, x) { return s + (x.v || '').length; }, 0);

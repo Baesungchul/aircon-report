@@ -12,7 +12,7 @@ const ctx = { console: { log() {}, warn() {} }, localStorage: { getItem: (k) => 
 ctx.window = ctx; vm.createContext(ctx); vm.runInContext(rd('blog_learn.js'), ctx);
 const B = ctx.BlogLearn;
 const T = '추천 제목\n1. 제목 하나\n2. 제목 둘\n3. 제목 셋\n\n';
-const it = (type, rule, replaces) => ({ type, rule, before: '', after: '', replaces: replaces || '' });
+const it = (type, rule, drop) => ({ type, rule, before: '', after: '', drop: drop ? [drop] : [] });
 
 console.log('\n[고친 글 학습]');
 chk('추천 제목 정리·사진 표시·해시태그·띄어쓰기는 수정으로 보지 않는다', () => {
@@ -38,7 +38,7 @@ chk('말투는 업종 공통, 내용은 업종별', () => {
   pf = 'pf_2'; must(B.blocks('naver').length === 1 && /내 말투/.test(B.blocks('naver')[0])); pf = 'pf_1';
 });
 chk('어긋나는 옛 규칙은 새 규칙으로 바뀌고 10개를 넘지 않는다', () => {
-  B.apply([it('tone', '문장 끝을 「~합니다」로 씁니다', 'T1')], 'pf_1');
+  B.apply([it('tone', '문장 끝을 「~합니다」로 씁니다', '문장 끝을 「~했어요」로 씁니다')], 'pf_1');
   must(B.list('tone').length === 1 && /합니다/.test(B.list('tone')[0].t));
   for (let i = 0; i < 15; i++) B.apply([it('fact', '규칙 ' + i)], 'pf_1');
   must(B.list('fact').length === 10);
@@ -59,6 +59,14 @@ chk('지침은 어긋나는 줄만 바뀌고 나머지는 글자 그대로다', 
 chk('「지침 유지」를 고른 줄은 다시 묻지 않는다', () => {
   const g = { ch: 'naver', pf: 'pf_1' }; B.keep(g, '- 「합니다」체로 작성');
   must(B.kept(g, '「합니다」체') && !B.kept(g, '벽걸이 80,000원') && !B.kept({ ch: 'insta', pf: 'pf_1' }, '「합니다」체'));
+});
+chk('여러 규칙을 나누어 저장해도 엉뚱한 규칙이 지워지지 않는다', () => {
+  B.save('tone', ['A', 'B', 'C'].map(t => ({ t, at: 1 })), 'pf_1');
+  B.apply([it('tone', 'X', 'A')], 'pf_1'); B.apply([it('tone', 'Y', 'B')], 'pf_1');
+  must(B.list('tone').map(x => x.t).join() === 'C,X,Y', B.list('tone').map(x => x.t).join());
+});
+chk('대기 창은 뒤로가기로 지워지지 않는다', () => {
+  const st = rd('state.js'); must(/_BACK_SKIP_IDS = \{\s*overlay:1/.test(st) && /busy\.classList\.contains\('show'\)/.test(st));
 });
 chk('끄면 배우지도 적용하지도 않는다', () => { store.ai_blog_learn_off = '1'; must(B.blocks('naver').length === 0 && B.offer({ chId: 'naver', base: 'a', text: 'b' }) === false); });
 chk('두 가지 글 작성 경로가 모두 학습한 규칙을 쓴다', () => {

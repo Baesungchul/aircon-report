@@ -27,7 +27,7 @@ chk('전체 용량을 넘지 않는다', () => {
 chk('학습한 규칙도 같은 기록에 남고, 그 시점으로 되돌아간다', () => {
   ctx.Profiles = { key: (b) => b, forCurrentWork: () => ({ id: 'pf_1' }), allKeysFor: (b) => [b, b + '__pf_2'] };
   vm.runInContext(rd('blog_learn.js'), ctx);
-  const B = ctx.BlogLearn, K = 'ai_blog_tone_rules', r = (t) => ({ type: 'tone', rule: t, before: '', after: '', replaces: '' });
+  const B = ctx.BlogLearn, K = 'ai_blog_tone_rules', r = (t) => ({ type: 'tone', rule: t, before: '', after: '' });
   B.apply([r('가')], 'pf_1'); B.apply([r('나')], 'pf_1');
   const h = H.list(K); must(h.map(x => JSON.parse(x.v).length).join() === '0,1,2', JSON.stringify(h));
   B.save('tone', JSON.parse(h[1].v), 'pf_1', 'restore');
@@ -38,11 +38,15 @@ chk('말투를 되돌리면 그 뒤의 예시 글만 빠진다', () => {
   ctx.BlogLearn.dropSamplesSince(20);
   must(st.ai_blog_style_samples === '[{"t":"전","at":10}]' && st.ai_blog_style_samples__pf_2 === '[]');
 });
-chk('지침을 되돌리면 그때 배운 규칙만 함께 빠진다', () => {
-  const B = ctx.BlogLearn;
-  B.save('tone', [{ t: '옛', at: 1000 }, { t: '그때', at: 50000 }], 'pf_1'); st.ai_blog_style_samples = JSON.stringify([{ t: 'a', at: 1000 }, { t: 'b', at: 50010 }]);
-  B.dropRulesAt([49990], 'pf_1');
-  must(B.list('tone').map(x => x.t).join() === '옛' && JSON.parse(st.ai_blog_style_samples).length === 1);
+chk('지침을 되돌리면 그때 배운 규칙은 빠지고, 그때 교체된 규칙은 되살아난다', () => {
+  const B = ctx.BlogLearn, it = (rule, drop) => ({ type: 'tone', rule, before: '', after: '', drop: drop ? [drop] : [] });
+  delete st.ai_guide_history; B.save('tone', ['A', 'B', 'C'].map(t => ({ t, at: 1 })), 'pf_1');
+  const op = Date.now() + 5;
+  B.apply([it('Y', 'B')], 'pf_1', op); B.apply([it('나중')], 'pf_1');
+  st.ai_blog_style_samples = JSON.stringify([{ t: 'a', at: 1000 }, { t: 'b', at: op + 10 }]);
+  B.undoLearn([op], 'pf_1');
+  const r = B.list('tone').map(x => x.t).sort().join(); must(r === 'A,B,C,나중', r);
+  must(JSON.parse(st.ai_blog_style_samples).length === 1);
 });
 chk('말투 예시는 말투를 배웠을 때만 저장한다', () => {
   must(!/saveStyleSample\((?!aiText)/.test(rd('ai.js').replace(/\/\*[\s\S]*?\*\//g, '')), 'ai.js 에 따로 저장하는 곳이 남아 있습니다');

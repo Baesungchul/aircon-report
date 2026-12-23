@@ -340,7 +340,27 @@
     return true;
   };
 
+  /* ── 요청 용량 맞추기 (2026-12-23) ──
+     중계 서버(Vercel)는 요청 하나를 4.5MB 까지만 받는다. 먼지·핀처럼 결이 많은 사진 12장이면 넘는다.
+     넘을 때만 AI 에게 보낼 **복사본**의 압축률을 단계적으로 올린다(크기는 그대로). 원본은 건드리지 않는다. */
+  var BODY_MAX = 4000000;
+  async function fitImages(messages) {
+    var imgs = [];
+    (messages || []).forEach(function (m) {
+      (Array.isArray(m.content) ? m.content : []).forEach(function (c) {
+        if (c && c.type === 'image' && c.source && c.source.type === 'base64') imgs.push({ s: c.source, d: c.source.data, t: c.source.media_type });
+      });
+    });
+    var total = function () { return imgs.reduce(function (n, x) { return n + x.s.data.length; }, 0); };
+    for (var q = 0.7; imgs.length && total() > BODY_MAX && q > 0.25; q -= 0.1) {
+      for (var i = 0; i < imgs.length; i++) {
+        var r = await dataUrlToResizedBase64('data:' + imgs[i].t + ';base64,' + imgs[i].d, 4096, q);
+        if (r && r.data.length < imgs[i].s.data.length) { imgs[i].s.data = r.data; imgs[i].s.media_type = r.media_type; }
+      }
+    }
+  }
   async function callClaude(opts) {
+    try { await fitImages(opts.messages); } catch (e) { console.warn('[AI] 사진 용량 조정 실패', e && e.message); }
     var body = {
       model: opts.model || getModel(),
       max_tokens: opts.max_tokens || 1024,
@@ -589,7 +609,7 @@
   function setBlogModel(v) { try { localStorage.setItem(BLOGMODEL_LS, v || DEFAULT_BLOG_MODEL); } catch (e) {} }
 
   // dataURL → 리사이즈 base64 (블로그 사진용, 비용 절감)
-  function dataUrlToResizedBase64(durl, maxDim) {
+  function dataUrlToResizedBase64(durl, maxDim, quality) {
     maxDim = maxDim || 1024;
     return new Promise(function (resolve) {
       try {
@@ -599,7 +619,7 @@
           var nw = Math.max(1, Math.round(w * scale)), nh = Math.max(1, Math.round(h * scale));
           var cv = document.createElement('canvas'); cv.width = nw; cv.height = nh;
           cv.getContext('2d').drawImage(img, 0, 0, nw, nh);
-          var out = cv.toDataURL('image/jpeg', 0.82);
+          var out = cv.toDataURL('image/jpeg', quality || 0.82);
           resolve({ media_type: 'image/jpeg', data: out.split(',')[1] });
         };
         img.onerror = function () { resolve(null); };
@@ -1159,11 +1179,11 @@
     } catch (e) { return ''; }
   }
   /* why: 수정 기록에 남길 이유 (guide_history.js WHY) */
-  function setChGuide(id, v, pfId, why) {
+  function setChGuide(id, v, pfId, why, op) {
     try {
       var k = chGuideKey(id, pfId), old = localStorage.getItem(k);
       localStorage.setItem(k, v || '');
-      if (window.GuideHistory) GuideHistory.note(k, old, v || '', why);
+      if (window.GuideHistory) GuideHistory.note(k, old, v || '', why, op);
     } catch (e) {}
   }
   ClaudeAI.hasChGuide = hasChGuide;
@@ -1368,7 +1388,7 @@
       '아래 글의 말투, 문장 길이, 문단 나누는 방식, 자주 쓰는 표현을 따라 씁니다.',
       '⚠️ 아래 글의 내용(현장, 기기, 상태, 숫자)은 이번 글에 가져오지 않습니다. 이번 글의 사실은 [작업 정보]와 사진에서만 씁니다.'];
     a.forEach(function (x, i) {
-      var t = String(x.t || '').replace(/[\(（]\s*사진\s*:[^)）]*[\)）]/g, '').replace(/\n{3,}/g, '\n\n').trim();
+      var t = String(x.t || '').replace(/추천 제목\s*\n(?:\s*\d+\.\s*.+(?:\n|$)){1,3}/, '').replace(/[\(（]\s*사진\s*:[^)）]*[\)）]/g, '').replace(/\n{3,}/g, '\n\n').trim();
       L.push('', '<예시 ' + (i + 1) + '>', t.slice(0, STYLE_CLIP) + (t.length > STYLE_CLIP ? ' …' : ''), '</예시 ' + (i + 1) + '>');
     });
     return L.join('\n');
@@ -1464,25 +1484,18 @@
     var norm = function (x) { return String(x || '').replace(/\s+/g, ''); };
     return hasChGuide(chId, pf && pf.id) && !!norm(guide) && norm(guide) !== norm(indFill((CHANNELS[chId] || {}).defGuide, pf));
   }
-  /* 학습한 규칙과 부딪힐 수 있는 지침들 (blog_learn.js)
-       말투는 업종 공통이라 모든 업종의 네이버 지침, 작업 내용은 이 업종의 네 채널 지침 */
-  ClaudeAI.writtenGuides = function (pfId) {
-    var out = [];
-    var add = function (chId, pf) {
-      var t = getChGuide(chId, pf && pf.id), own = '';
-      if (!isWritten(chId, pf, t)) return;
-      try { own = (pf && ClaudeAI.teamGuideOwner(pf.id)) || ''; } catch (e) {}
-      out.push({ ch: chId, pf: (pf && pf.id) || '', label: CHANNELS[chId].label + (pf && pf.name ? ' · ' + pf.name : ''), text: t, locked: !!own });
-    };
-    try {
-      var me = Profiles.get(pfId);
-      ['naver', 'daangn', 'insta', 'facebook'].forEach(function (c) { add(c, me); });
-      Profiles.list().forEach(function (p) { if (!me || p.id !== me.id) add('naver', p); });
-    } catch (e) {}
-    return out.slice(0, 8);
+  /* 학습한 규칙과 부딪힐 수 있는 지침 = 지금 업종·지금 채널의 직접 쓴 지침 하나 (blog_learn.js)
+     다른 업종·채널까지 비교하면 요청이 커지고, 거기서 부딪혔다고 지금 업종에서도 못 배운다.
+     다른 업종에서는 그 업종 글을 고칠 때 그 지침과 비교한다. */
+  ClaudeAI.writtenGuides = function (chId, pfId) {
+    var pf = null, own = '';
+    try { pf = Profiles.get(pfId); own = (pf && ClaudeAI.teamGuideOwner(pf.id)) || ''; } catch (e) {}
+    var t = getChGuide(chId, pf && pf.id);
+    if (!isWritten(chId, pf, t)) return [];
+    return [{ ch: chId, pf: (pf && pf.id) || '', label: CHANNELS[chId].label + (pf && pf.name ? ' · ' + pf.name : ''), text: t, locked: !!own }];
   };
-  ClaudeAI.updateGuide = function (chId, pfId, text, why) {
-    setChGuide(chId, text, pfId, why);
+  ClaudeAI.updateGuide = function (chId, pfId, text, why, op) {
+    setChGuide(chId, text, pfId, why, op);
     try { if (pfId && window.CloudTeams && CloudTeams.refreshIndustryGuides) CloudTeams.refreshIndustryGuides(pfId); } catch (e) {}
   };
   function guideBlocks(chId, guide) {
@@ -1534,17 +1547,20 @@
       });
       if (f && f.workTarget) L.push('시설 작업대상: ' + f.workTarget);
       if (f && f.memo) L.push('시설 메모: ' + f.memo);
+      if (w.memo) L.push('이 작업의 메모: ' + w.memo.replace(/\n+/g, ' / '));
       L.push('');
     });
     return L.join('\n').trim();
   }
-  function mixStructGuide(works) {
+  function mixStructGuide(works, photos) {
     var n = works.length;
+    /* 사진 사이에 2~3문장을 쓰게 하므로 사진이 많으면 그만큼 길어야 한다(사진 1장에 약 90자) */
+    var lo = Math.max(250 * n + 300, 90 * photos + 200);
     var oneDay = works.every(function (w) { return w.date === works[0].date; });
     return [
       '[이번 글의 구조 — 작업 ' + n + '건 모음형]',
       '- 서로 다른 작업 ' + n + '건을 글 1편으로 씁니다.',
-      '- 분량: ' + (250 * n + 300).toLocaleString() + '~' + (350 * n + 400).toLocaleString() + '자.',
+      '- 분량: ' + lo.toLocaleString() + '~' + (lo + 400).toLocaleString() + '자.',
       '- 첫 문단: ' + (oneDay ? '하루 동안 작업한' : '작업한') + ' 지역과 건수, 작업 종류를 한두 문장으로 적습니다.',
       '- 본문: 작업마다 소제목을 하나씩 두고 [작업 1]부터 순서대로 씁니다. 소제목은 지역이나 단지명과 작업 대상으로 짓습니다. 「작업 1」 같은 번호는 글에 쓰지 않습니다.',
       '- 각 소제목 아래에는 그 작업의 정보와 사진만 씁니다. 다른 작업의 내용과 섞지 않습니다.',
@@ -1574,7 +1590,7 @@
     if (rb) sys.push(rb);
     sys = sys.concat(guideBlocks('naver', guide));
     /* 한 작업 기준으로 적어 둔 분량·소제목 지침이 이기면 작업별로 나뉘지 않는다 → 사용자 지침 뒤 */
-    sys.push('[이번 글은 여러 작업을 묶는 글입니다 — 분량·소제목·순서는 이 구조를 따르고, 나머지는 위 사용자 지침을 따릅니다]\n' + mixStructGuide(works));
+    sys.push('[이번 글은 여러 작업을 묶는 글입니다 — 분량·소제목·순서는 이 구조를 따르고, 나머지는 위 사용자 지침을 따릅니다]\n' + mixStructGuide(works, items.length));
     var content = [];
     items.forEach(function (x, i) {
       content.push({ type: 'text', text: '[사진 ' + (i + 1) + '] 이 사진 = ' + markerOf(x.kind, x.n) + ' 자리 · [작업 ' + (x.w + 1) + '] ' + _KIND_TX[x.kind] });
@@ -1585,10 +1601,10 @@
       '\n\n※ 글 맨 위에 [추천 제목] 세 개를 먼저 적고, 빈 줄 하나 뒤부터 본문을 써줘.' +
       (markGuide ? '\n\n※ 마커를 빠짐없이, 각 작업의 소제목 아래 문단 사이에 넣어줘.' : '') });
     /* ⚠️ 4000 은 서버(vercel-proxy MAX_TOKENS_CAP)의 상한이다 */
-    var out = await callClaude({ model: getBlogModel(), max_tokens: Math.min(4000, 1600 + 600 * works.length), system: sys.join('\n\n'), messages: [{ role: 'user', content: content }] });
+    var out = await callClaude({ model: getBlogModel(), max_tokens: Math.min(4000, 2200 + 400 * works.length), system: sys.join('\n\n'), messages: [{ role: 'user', content: content }] });
     out = MultiPost.fixMarkers(out, items, markerOf);
     try { rememberRecent(out); } catch (e) {}
-    return { text: out, mix: MultiPost.toMix(works, items) };
+    return { text: out, mix: MultiPost.toMix(works, items, function (x) { return out.indexOf(markerOf(x.kind, x.n)) >= 0; }) };
   }
 
   async function generatePost(chId, memo, opts) {
@@ -1971,8 +1987,11 @@
         key: _histKey, z: (opts.z || 862) + 1, def: indFill(ch.defGuide || '', pf), now: getChGuide(chId, pfId),
         title: ch.label + (pf && pf.name ? ' · ' + pf.name : ''),
         onRestore: function (t, v, next, later) {
+          /* 저장하지 않고 적던 글이 있으면 기록에 남긴다 — 그냥 덮으면 되살릴 수 없다 */
+          var typed = document.getElementById('aiGuide').value;
+          if (typed !== getChGuide(chId, pfId)) setChGuide(chId, typed, pfId, 'draft');
           ClaudeAI.updateGuide(chId, shared ? '' : _learnPf, t, 'restore');
-          if (_learn) BlogLearn.dropRulesAt(later.filter(function (x) { return x.w === 'learn'; }).map(function (x) { return x.at; }), _learnPf);
+          if (_learn) BlogLearn.undoLearn(later.map(function (x) { return x.o; }).filter(Boolean), _learnPf);
           if (_lnBtn) _lnBtn.textContent = learnTx();
           document.getElementById('aiGuide').value = t;
           document.getElementById('aiGuideState').innerHTML = stateHtml();
@@ -2502,13 +2521,15 @@
   /* ── 글에 넣을 작업 고르기 (2026-12-23) ──
      2건 이상이면 한 작업용 칸(글 구조·현장 체크)을 숨긴다. 메모는 아래 「추가 메모」 하나만 쓴다.
      돌려주는 함수를 부르면 [{folder, apt}] — 첫 줄은 항상 열린 작업(folder:''). */
-  function mountMixPicker(box, oneOnly, apt) {
+  function mountMixPicker(box, oneOnly, apt, onMode) {
+    var was = false;
     var rows = [{ folder: '', apt: apt, on: true, photos: photoInventory().total }];
     var base = (document.getElementById('workDate') || {}).value || today();
     var note = '', loading = false, adding = false, seen = {};
     function sel() { return rows.filter(function (r) { return r.on; }); }
     function paint() {
       var many = sel().length > 1;
+      if (many !== was) { was = many; onMode(many); }
       if (oneOnly) oneOnly.style.display = many ? 'none' : '';
       box.innerHTML = '<label style="font-size:12px;color:var(--mu);font-weight:700;">글에 넣을 작업 (최대 ' + MultiPost.MAX_WORKS + '건)</label>' +
         '<div style="border:1px solid var(--bd,#d0d7de);border-radius:10px;padding:2px 10px;margin:4px 0 6px;">' +
@@ -2605,7 +2626,7 @@
       '</div>' +
       '<label style="font-size:12px;color:var(--mu);font-weight:700;">추가 메모 / 강조하고 싶은 점 (선택)</label>' +
       '<textarea class="cust-memo" id="aiBlogMemo" rows="3" placeholder="예) 곰팡이 심했던 점, 알러지 가족이라 항균 강조" style="width:100%;margin-top:4px;">' + esc((typeof workPostMemo !== 'undefined' && workPostMemo) ? workPostMemo : '') + '</textarea>' +
-      ((typeof workPostMemo !== 'undefined' && workPostMemo) ? '<div style="font-size:11px;color:var(--mu);margin-top:4px;">이전에 입력한 참고사항이 자동으로 채워졌습니다. 필요하면 수정하세요.</div>' : '') +
+      ((typeof workPostMemo !== 'undefined' && workPostMemo) ? '<div id="aiMemoHint" style="font-size:11px;color:var(--mu);margin-top:4px;">이전에 입력한 참고사항이 자동으로 채워졌습니다. 필요하면 수정하세요.</div>' : '') +
       '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">' +
         '<button class="btn b-blue" id="aiBlogGo" style="flex:1;"' + (hasWork ? '' : ' disabled') + '>글 생성</button>' +
         '<button class="btn b-ghost" id="aiBlogGuide">지침 편집</button>' +
@@ -2619,7 +2640,14 @@
     if (_stSel) { _stSel.value = getStructPick(); if (!_stSel.value) _stSel.value = 'auto'; }
     /* 작업 목록이 길어지면 맨 아래 [글 생성] 이 하단 탭에 가려진다 — 끝까지 올릴 수 있게 여백을 준다 */
     if (_mixOn) ov.style.paddingBottom = 'calc(96px + var(--sa-bottom,0px))';
-    var _mixSel = _mixOn ? mountMixPicker(ov.querySelector('#aiMixBox'), ov.querySelector('#aiOneOnly'), apt) : null;
+    var _mixSel = _mixOn ? mountMixPicker(ov.querySelector('#aiMixBox'), ov.querySelector('#aiOneOnly'), apt, function (many) {
+      /* 추가 메모 칸에는 열린 작업의 메모가 채워져 있다. 여러 작업이면 그 메모는 작업별로 따로
+         전달하므로(multi_post.js) 칸에서 빼고, 1건으로 돌아오면 다시 채운다. 직접 적은 글은 지키지 않으면 안 된다. */
+      var ta = ov.querySelector('#aiBlogMemo'), hint = ov.querySelector('#aiMemoHint'), saved = String(workPostMemo || '');
+      if (many && saved && ta.value.indexOf(saved) === 0) ta.value = ta.value.slice(saved.length).replace(/^\n+/, '');
+      else if (!many && saved && ta.value.indexOf(saved) < 0) ta.value = [saved, ta.value].filter(Boolean).join('\n');
+      if (hint) hint.textContent = many ? '작업마다 저장된 메모는 자동으로 함께 사용합니다.' : '이전에 입력한 참고사항이 자동으로 채워졌습니다. 필요하면 수정하세요.';
+    }) : null;
     var _qc = {};   // 묶음 번호 → 고른 값 (버튼 또는 직접 입력)
     function paintQc(g) {
       ov.querySelectorAll('.qc-chip[data-g="' + g + '"]').forEach(function (x) {
@@ -2655,7 +2683,8 @@
       if (window.Subs && !Subs.gateAI('blog', 'aiBlogGo')) return;  // ★ 구독: 사용량 확인 (로그인 후엔 이 버튼을 다시 누른다)
       var memo = document.getElementById('aiBlogMemo').value.trim();
       // ★ 참고메모 기억: 다음 글작성(다른 채널)에서 자동으로 다시 채워짐
-      try { workPostMemo = memo; if (typeof sessionAutoSave === 'function') sessionAutoSave(); } catch (e) {}
+      /* 여러 작업 글의 메모는 글 전체에 대한 것이라 열린 작업에 남기지 않는다 */
+      if (!(_mixSel && _mixSel().length > 1)) try { workPostMemo = memo; if (typeof sessionAutoSave === 'function') sessionAutoSave(); } catch (e) {}
       if (typeof showOverlay === 'function') showOverlay(ch.label + ' 글 생성 중...');
       var _stopBusy1 = (typeof startBusyProgress === 'function') ? startBusyProgress([
         '작업 사진·메모 확인하는 중...',
@@ -2666,10 +2695,11 @@
       try {
         var _sel = _mixSel ? _mixSel() : [];
         if (_sel.length > 1) {
-          var _r = await generateMixPost(await MultiPost.loadWorks(_sel), memo);
+          var _works = await MultiPost.loadWorks(_sel);
+          var _r = await generateMixPost(_works, memo);
           try { if (window.Subs) Subs.consumeAI('blog'); } catch (e) {}   // 글 1편 = 1회
           var _cut = ClaudeAI.wasTruncated();
-          await MultiPost.begin(_r.mix);
+          await MultiPost.begin(_r.mix, _works);
           if (_stopBusy1) _stopBusy1();
           if (typeof hideOverlay === 'function') hideOverlay();
           close();

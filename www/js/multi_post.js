@@ -119,7 +119,7 @@
       });
     }
     return { folder: folder, workId: s.workId || '', apt: s.apt || '', date: s.date || folder.slice(0, 10),
-      endDate: s.endDate || '', workType: s.workType || 'household', fac: s.facilityCustomer || null, units: out };
+      endDate: s.endDate || '', workType: s.workType || 'household', memo: String(s.postMemo || '').trim(), fac: s.facilityCustomer || null, units: out };
   }
   /* 지금 열린 작업 — 저장하지 않은 사진도 쓰도록 화면(메모리)에서 바로 가져온다 */
   function openWork() {
@@ -127,6 +127,7 @@
     return { folder: '', workId: curId(), apt: val('aptName'), date: val('workDate'),
       endDate: (typeof currentWorkEndDate !== 'undefined' && currentWorkEndDate) || '',
       workType: isFac ? 'facility' : 'household',
+      memo: (typeof workPostMemo !== 'undefined') ? String(workPostMemo || '').trim() : '',
       fac: (isFac && typeof facilityCustomer !== 'undefined') ? facilityCustomer : null,
       units: (typeof units !== 'undefined' && units) || [] };
   }
@@ -205,12 +206,15 @@
   };
 
   /* 글과 함께 저장할 값. ⚠️ 이름·호수는 넣지 않는다(머리말) */
-  M.toMix = function (works, items) {
+  /* s:1 = AI 가 자리를 만들지 않은 사진. 번호만 지키고 쓰지 않는다(다른 작업 아래로 흩어지지 않게) */
+  M.toMix = function (works, items, placed) {
     return {
       v: 1,
       works: works.map(function (w) { return { f: w.folder || '', id: w.workId || '' }; }),
       photos: items.map(function (x) {
-        return { w: x.w, k: x.kind, r: x.role, n: x.wn || 0, f: x.p.fileName || '', i: String(x.p.id || '') };
+        var o = { w: x.w, k: x.kind, r: x.role, n: x.wn || 0, f: x.p.fileName || '', i: String(x.p.id || '') };
+        if (placed && !placed(x)) o.s = 1;
+        return o;
       })
     };
   };
@@ -230,14 +234,15 @@
   }
   /* 결과 화면을 열기 전에 부른다. 못 찾은 사진은 p:null 로 자리를 남긴다(번호가 밀리지 않게).
      돌려주는 값 = 못 찾은 사진 수 */
-  M.begin = async function (mix) {
+  M.begin = async function (mix, loaded) {      // loaded: 방금 읽은 작업들 — 다시 읽지 않는다
     _active = null;
     if (!mix || !Array.isArray(mix.works) || !Array.isArray(mix.photos)) return 0;
     var pools = [], miss = 0;
     for (var i = 0; i < mix.works.length; i++) {
       var pool = [];
       try {
-        if (!mix.works[i].f) pool = flat(openWork(), i);
+        if (loaded) pool = flat(loaded[i], i);
+        else if (!mix.works[i].f) pool = flat(openWork(), i);
         else if (root()) {
           var f = await findFolder(mix.works[i]);
           if (f) pool = flat(await loadFolder(f), i);
@@ -254,7 +259,8 @@
           if (r.i && x.folder && x.p.id) return false;
           return x.p.fileName === r.f && x.role === r.r && (!r.n || !x.wn || x.wn === r.n);
         })[0]) || null;
-      if (!hit) miss++;
+      if (r.s) hit = null;
+      else if (!hit) miss++;
       c[r.k] = (c[r.k] || 0) + 1;
       return { p: hit && hit.p, kind: r.k, role: hit ? hit.role : r.r, unit: hit ? hit.unit : '',
         folder: hit ? hit.folder : '', w: r.w, n: c[r.k] };

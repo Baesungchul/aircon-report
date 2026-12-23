@@ -666,7 +666,7 @@
         var push = function (px, kind, label) {
           seen[kind]++;
           var n = seen[kind];
-          all.push({ url: _pxUrl(px), kind: kind, unit: ui, label: label,
+          all.push({ url: _pxUrl(px), px: px, kind: kind, unit: ui, label: label,
                      marker: (counts && n <= (counts[kind] || 0)) ? markerOf(kind, n) : '' });
         };
         (u.before || []).forEach(function (px, i, arr) { push(px, 'before', nm + ' · 작업 전 ' + (i + 1) + '/' + arr.length); });
@@ -709,14 +709,16 @@
         }
       }
     }
-    var withUrl = all.filter(function (x) { return x.url; });
+    /* 작업을 열자마자 글을 만들면 아직 읽는 중인 사진이 있다 — 파일이 있으면 여기서 읽는다 (2026-12-24) */
+    var withUrl = all.filter(function (x) { var p = x.px; return x.url || (p && typeof p === 'object' && (p.fileHandle || (p._workDir && p.fileName))); });
     var picks = [];
     /* 마커가 있는 사진 먼저 — AI 가 설명을 쓰는 자리는 그 사진들이다 */
     roundRobin(lanesOf(withUrl.filter(function (x) { return x.marker; })), picks);
     roundRobin(lanesOf(withUrl.filter(function (x) { return !x.marker; })), picks);
     var out = [];
     for (var j = 0; j < picks.length; j++) {
-      var im = await dataUrlToResizedBase64(picks[j].url, 1024);
+      var _u = picks[j].url || await resolveDataUrl(picks[j].px);
+      var im = _u ? await dataUrlToResizedBase64(_u, 1024) : null;
       if (im) { im.label = picks[j].label; im.marker = picks[j].marker; out.push(im); }
     }
     /* 보내지 못한 마커 — AI 가 내용을 지어내지 않게 따로 알린다 */
@@ -1696,14 +1698,16 @@
     content.push({ type: 'text', text: '아래 정보' + (content.length ? '와 사진' : '') + '을 바탕으로 ' + chs.map(function (k) { return CHANNELS[k].label; }).join(', ') + ' 글을 각각 1편씩 작성해줘.\n\n[작업 정보]\n' +
       (job.works ? mixMetaText(job.works) : currentWorkMeta().text) +
       (job.checks ? '\n\n[현장 체크]\n' + job.checks : '') + (job.memo ? '\n\n[추가 메모/강조점]\n' + job.memo : '') });
-    var out = await callClaude({ model: getBlogModel(), max_tokens: 400 + 1000 * chs.length, system: sys.join('\n\n'), messages: [{ role: 'user', content: content }] });
+    var out = await callClaude({ model: getBlogModel(), max_tokens: Math.min(4000, 1000 + 1200 * chs.length), system: sys.join('\n\n'), messages: [{ role: 'user', content: content }] });
     return { texts: splitSns(out, chs), cut: ClaudeAI.wasTruncated() };
   }
   /* 구분 줄로 나눈다. 플랫폼이 하나인데 구분 줄이 없으면 전체가 그 글이다 */
   function splitSns(out, chs) {
-    var parts = String(out || '').split(/^[ \t]*={2,}[ \t]*(naver|daangn|insta|facebook)[ \t]*={2,}[ \t]*$/mi), t = {};
+    /* AI 가 구분 줄을 「**=== insta ===**」·「=== 인스타그램 ===」처럼 조금 다르게 쓸 때도 받는다 */
+    var KO = { '당근': 'daangn', '인스타': 'insta', '페이스북': 'facebook' };
+    var parts = String(out || '').split(/^[ \t*#`]*={2,}[ \t]*(daangn|insta|facebook|당근|인스타|페이스북)[^=\n]*={2,}[ \t*`]*$/mi), t = {};
     for (var i = 1; i < parts.length; i += 2) {
-      var k = parts[i].toLowerCase(), v = (parts[i + 1] || '').trim();
+      var k = KO[parts[i]] || parts[i].toLowerCase(), v = (parts[i + 1] || '').trim();
       if (chs.indexOf(k) >= 0 && v && !t[k]) t[k] = v;
     }
     if (chs.length === 1 && parts.length === 1 && parts[0].trim()) t[chs[0]] = parts[0].trim();
@@ -1718,6 +1722,8 @@
       job.paid[g] = 1;
       try { if (window.Subs) Subs.consumeAI('blog'); } catch (e) {}
     };
+    /* 도착하는 대로 저장한다 — 다른 글을 기다리는 사이 앱이 꺼져도 차감된 글은 남는다 */
+    var keep = function (k) { if (res[k].text) res[k].pid = savePostToWork(k, res[k].text, null, res[k].mix); };
     if (job.works && !job.items) job.items = await collectMixImages(job.works);
     if (chs.indexOf('naver') >= 0) run.push((async function () {
       try {
@@ -1728,6 +1734,7 @@
         }
         if (!String(res.naver.text || '').trim()) throw new Error('빈 응답을 받았습니다');
         pay('naver');
+        keep('naver');
       } catch (e) { res.naver = { err: (e && e.message) || '알 수 없는 오류' }; }
     })());
     if (sns.length) run.push((async function () {
@@ -1737,6 +1744,7 @@
           res[k] = r.texts[k] ? { text: r.texts[k], mix: mix, cut: r.cut && i === sns.length - 1 } : { err: r.cut ? '글이 길어 끝까지 작성되지 않았습니다' : '이 글이 응답에 없습니다' };
         });
         if (Object.keys(r.texts).length) pay('sns');
+        sns.forEach(keep);
       } catch (e) { sns.forEach(function (k) { res[k] = { err: (e && e.message) || '알 수 없는 오류' }; }); }
     })());
     await Promise.all(run);
@@ -2174,7 +2182,10 @@
              (스케줄 목록에는 클라우드로 올라간 글 정보가 남아 '있다고 표시'만 되던 것)
        수정: 글 저장/삭제 때마다 작업 폴더의 _session.json 에 posts/postMemo 를 즉시 반영한다.
              사진은 건드리지 않고 JSON만 다시 쓰므로 가볍다. */
-  async function persistPostsToFolder() {
+  /* ☠️ 2026-12-24 한 줄로 세워 차례대로 쓴다. 한번에 쓰기는 글 4개를 연달아 저장하는데,
+       같은 _session.json 을 동시에 쓰면 먼저 부른 쪽이 늦게 끝나면서 나중 글을 지우거나 파일이 깨진다. */
+  var _postsQ = Promise.resolve();
+  function persistPostsToFolder() {
     // ★ 쓰기 시점이 아니라 '호출 시점'의 값을 찍어둔다.
     //   이 함수는 await 로 잠깐 멈추는데, 그 사이 사용자가 다른 작업을 열면
     //   전역 workPosts/currentFolderName 이 바뀌어 엉뚱한 폴더에 엉뚱한 글(또는 빈 배열)을 쓸 수 있다.
@@ -2182,6 +2193,11 @@
     var postsSnapshot = (typeof workPosts !== 'undefined' && Array.isArray(workPosts))
       ? JSON.parse(JSON.stringify(workPosts)) : [];
     var memoSnapshot = (typeof workPostMemo !== 'undefined') ? String(workPostMemo || '') : '';
+    var job = _postsQ.then(function () { return writePostsToFolder(folder, postsSnapshot, memoSnapshot); });
+    _postsQ = job.catch(function () {});
+    return job;
+  }
+  async function writePostsToFolder(folder, postsSnapshot, memoSnapshot) {
     try {
       if (typeof photoFolderHandle === 'undefined' || !photoFolderHandle) return false;
       if (!folder) { console.log('[글작성] 아직 저장 전 작업 → 폴더 반영 보류(작업 저장 시 함께 기록됨)'); return false; }
@@ -2495,7 +2511,7 @@
     if (it.err) return;
     it.text = r.text; it.mix = r.mix || null; it.cut = r.cut;
     it.ctx = { blogAi: r.text, check: styleCheck(r.text) };
-    it.pid = savePostToWork(it.ch, r.text, null, r.mix);
+    it.pid = r.pid;
   }
   function showFailTab(tabs) {
     var it = tabs.items[tabs.cur];

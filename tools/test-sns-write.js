@@ -7,7 +7,8 @@ async function chk(n, f) { try { await f(); ok++; console.log('  ✅ ' + n); } c
 const must = (c, m) => { if (!c) throw new Error(m || '조건 불일치'); };
 const cut = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error('코드를 찾지 못했습니다: ' + a); return src.slice(i, j); };
 let paid = 0, blog, sns;
-const ctx = { Subs: { consumeAI() { paid++; } }, structById: () => null,
+let saved = [];
+const ctx = { savePostToWork: (k) => { saved.push(k); return 'id_' + k; }, Subs: { consumeAI() { paid++; } }, structById: () => null,
   generatePost: async () => blog(), generateMixPost: async () => ({ text: blog() }), generateSnsPosts: async (c) => sns(c) };
 ctx.window = ctx; vm.createContext(ctx);
 vm.runInContext(cut('  function splitSns(', '  /* 고른 플랫폼 글을 동시에') + cut('  async function runSnsJob(', '  async function generatePost('), ctx);
@@ -38,6 +39,15 @@ const boom = () => { throw new Error('서버 오류'); };
     const r = await ctx.runSnsJob(job, ['daangn', 'insta']); must(r.insta.err && paid === 1);
     sns = full; const q = await ctx.runSnsJob(job, ['insta']); must(q.insta.text && paid === 1, paid);
   });
+  await chk('구분 줄이 조금 달라도 나눈다', () => {
+    const t = ctx.splitSns('**=== 당근 소식 ===**\nA\n=== insta (인스타그램) ===\nB', ['daangn', 'insta']); must(t.daangn === 'A' && t.insta === 'B', JSON.stringify(t));
+  });
+  await chk('늦는 글을 기다리지 않고 먼저 온 글부터 저장한다', async () => {
+    saved = []; let go; blog = () => '블로그'; sns = (c) => new Promise(r => { go = () => r(full(c)); });
+    const p = ctx.runSnsJob({ paid: {} }, ALL); await new Promise(r => setTimeout(r, 10)); must(saved.join() === 'naver', saved.join());
+    go(); const r = await p; must(saved.length === 4 && r.insta.pid === 'id_insta');
+  });
+  await chk('작업 파일에는 글을 차례대로 쓴다', () => must(/_postsQ\.then\(function \(\) \{ return writePostsToFolder/.test(src)));
   await chk('빈 블로그 글은 실패로 보고 차감하지 않는다', async () => {
     paid = 0; blog = () => ' '; const r = await ctx.runSnsJob({ paid: {} }, ['naver']); must(r.naver.err && paid === 0);
   });

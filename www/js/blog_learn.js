@@ -34,10 +34,29 @@
     try { var a = JSON.parse(localStorage.getItem(keyOf(type, pfId)) || '[]'); return Array.isArray(a) ? a.filter(function (x) { return x && x.t; }) : []; }
     catch (e) { return []; }
   };
-  B.save = function (type, arr, pfId) {
-    try { localStorage.setItem(keyOf(type, pfId), JSON.stringify(arr.slice(-B.MAX))); } catch (e) { return false; }
+  /* why: 수정 기록에 남길 이유 (guide_history.js) */
+  B.save = function (type, arr, pfId, why) {
+    var k = keyOf(type, pfId), v = JSON.stringify(arr.slice(-B.MAX)), old = null;
+    try { old = localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return false; }
+    if (window.GuideHistory) GuideHistory.note(k, old || '[]', v, why);
     try { if (window.CloudBackup && CloudBackup.push) CloudBackup.push(true); } catch (e) {}
     return true;
+  };
+
+  function rulesText(v) {
+    try { return JSON.parse(v || '[]').map(function (r) { return r.t; }).join('\n'); } catch (e) { return ''; }
+  }
+  /* 말투를 되돌리면, 그 뒤에 말투 예시로 저장한 글도 뺀다.
+     ☠️ 예시 글이 남으면 규칙을 되돌려도 고친 말투가 계속 나온다. */
+  B.dropSamplesSince = function (t) {
+    var base = 'ai_blog_style_samples', ks = [base];
+    try { ks = ks.concat(Profiles.allKeysFor(base)); } catch (e) {}
+    ks.forEach(function (k) {
+      try {
+        var a = JSON.parse(localStorage.getItem(k) || '[]'), b = a.filter(function (x) { return x && (x.at || 0) < t; });
+        if (b.length !== a.length) localStorage.setItem(k, JSON.stringify(b));
+      } catch (e) {}
+    });
   };
 
   /* ── 바뀐 문장 찾기 ───────────────────────────────── */
@@ -179,7 +198,7 @@
         return !drop[i + 1] && !add.some(function (x) { return key(x.rule) === key(r.t); });
       });
       add.forEach(function (x) { arr.push({ t: x.rule, a: x.before, b: x.after, at: Date.now() }); });
-      B.save(type, arr, pfId);
+      B.save(type, arr, pfId, 'learn');
     });
   };
   function addMemo(items) {
@@ -249,6 +268,8 @@
     function finish(pick, msg) {
       close();
       B.apply(pick, o.pfId);
+      /* 말투를 반영하기로 했을 때만 고친 글을 말투 예시로 남긴다 — 「이번만」이면 아무것도 배우지 않는다 */
+      if (pick.some(function (x) { return x.type === 'tone'; })) ClaudeAI.saveStyleSample(o.base, o.text);
       addMemo(pick.filter(function (x) { return x.type === 'once'; }));
       toast(msg);
     }
@@ -322,13 +343,15 @@
     var data = { tone: B.list('tone'), fact: B.list('fact', pfId) }, off = B.off(), name = '';
     try { name = (Profiles.get(pfId) || {}).name || ''; } catch (e) {}
     var close = function () { if (ov.parentNode) ov.parentNode.removeChild(ov); if (onClose) onClose(); };
+    function hasHist(ty) { return !!window.GuideHistory && GuideHistory.list(keyOf(ty, pfId)).length > 1; }
     function paint() {
       box.innerHTML = '<div style="font-size:16px;font-weight:800;margin-bottom:4px;">학습한 내용</div>' +
         '<div style="font-size:11px;color:var(--mu);line-height:1.6;margin-bottom:6px;">글을 고치고 닫을 때 반영하기로 한 규칙입니다. 직접 쓴 지침과 다르면 직접 쓴 지침이 우선합니다.</div>' +
         '<label style="display:flex;gap:8px;align-items:center;font-size:13px;padding:6px 0;"><input type="checkbox" id="bmOn"' + (off ? '' : ' checked') + '>고친 내용 학습 사용</label>' +
         ['tone', 'fact'].map(function (ty) {
           return '<div style="font-size:13px;font-weight:800;margin:10px 0 4px;">' + TITLE[ty] + ' <span style="font-weight:400;font-size:11px;color:var(--mu);">' +
-            (ty === 'tone' ? '모든 업종' : esc(name || '이 업종')) + ' · ' + data[ty].length + '/' + B.MAX + '</span></div>' +
+            (ty === 'tone' ? '모든 업종' : esc(name || '이 업종')) + ' · ' + data[ty].length + '/' + B.MAX + '</span>' +
+            (hasHist(ty) ? ' <button class="btn b-ghost b-xs bmHist" data-t="' + ty + '" style="float:right;">수정 기록</button>' : '') + '<div style="clear:both;"></div></div>' +
             (data[ty].map(function (r, i) {
               return '<div style="display:flex;gap:6px;margin-bottom:6px;"><textarea class="cust-memo bmTx" data-t="' + ty + '" data-i="' + i + '" rows="2" maxlength="120" style="flex:1;min-width:0;font-size:12px;min-height:0;">' + esc(r.t) + '</textarea>' +
                 '<button class="btn b-ghost b-xs bmDel" data-t="' + ty + '" data-i="' + i + '">삭제</button></div>';
@@ -345,6 +368,24 @@
       });
       box.querySelectorAll('.bmDel').forEach(function (b) {
         b.onclick = function () { data[b.getAttribute('data-t')].splice(+b.getAttribute('data-i'), 1); paint(); };
+      });
+      box.querySelectorAll('.bmHist').forEach(function (b) {
+        var ty = b.getAttribute('data-t');
+        b.onclick = function () {
+          GuideHistory.open({
+            key: keyOf(ty, pfId), z: z + 1, word: '규칙', fmt: rulesText, now: rulesText(JSON.stringify(B.list(ty, pfId))),
+            title: TITLE[ty] + ' · ' + (ty === 'tone' ? '모든 업종' : name || '이 업종'),
+            onRestore: function (t, v, next) {
+              var arr = [];
+              try { arr = JSON.parse(v || '[]'); } catch (e) {}
+              B.save(ty, arr, pfId, 'restore');
+              if (ty === 'tone' && next && next.at) B.dropSamplesSince(next.at);
+              data[ty] = B.list(ty, pfId);
+              paint();
+              toast('규칙을 되돌렸습니다');
+            }
+          });
+        };
       });
       box.querySelector('#bmNo').onclick = close;
       box.querySelector('#bmSave').onclick = function () {

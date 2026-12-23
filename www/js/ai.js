@@ -2432,18 +2432,10 @@
         }
       } catch (e) {}
     }
-    /* ★ 2026-12-12 블로그 말투 학습 — 사장님이 이 화면에서 고친 글을 저장 (네이버만, 새로 만든 글만) */
-    function maybeLearnBlog() {
-      if (chId !== 'naver' || !learnCtx || !learnCtx.blogAi) return;
-      try {
-        var cur = (document.getElementById('aiBlogOut') || {}).value || '';
-        if (saveStyleSample(learnCtx.blogAi, cur)) learnCtx.blogAi = cur;   // 같은 내용 중복 저장 방지
-      } catch (e) {}
-    }
+    /* 블로그 말투 예시 저장은 blog_learn.js 가 한다 — 사용자가 「반영」을 고른 뒤에만(2026-12-23) */
     // ★ 닫기 = 현재 작업에 자동 저장 (견적서는 일회성이라 제외)
     var close = function () {
       maybeLearnQuote();
-      maybeLearnBlog();
       var _last = (document.getElementById('aiBlogOut') || {}).value || '';
       if (!isQuote) {
         try {
@@ -2485,21 +2477,18 @@
       var ok = copyText(v);
       toast(ok ? '전체 복사되었습니다' : '복사 실패(텍스트를 길게 눌러 복사)', ok ? 'ok' : 'err');
     }
-    document.getElementById('aiBlogCopy').onclick = function () { maybeLearnQuote(); maybeLearnBlog(); doCopy(document.getElementById('aiBlogOut').value); };
+    document.getElementById('aiBlogCopy').onclick = function () { maybeLearnQuote(); doCopy(document.getElementById('aiBlogOut').value); };
     var _snsp = document.getElementById('aiBlogSnsPc');
     if (_snsp) _snsp.onclick = function () {
-      maybeLearnBlog();
       SnsShare.openPc(chId, document.getElementById('aiBlogOut').value);
     };
     var _sns = document.getElementById('aiBlogSns');
     if (_sns) _sns.onclick = function () {
       /* 화면에서 고친 내용을 그대로 보낸다 — 원본 text 가 아니라 textarea 값 */
-      maybeLearnBlog();
       SnsShare.open(chId, document.getElementById('aiBlogOut').value);
     };
     document.getElementById('aiBlogCopyPlain').onclick = function () {
       maybeLearnQuote();  // 서식 제거 전, 사용자가 고친 상태를 먼저 학습
-      maybeLearnBlog();
       var plain = stripMarkdown(document.getElementById('aiBlogOut').value);
       document.getElementById('aiBlogOut').value = plain;
       if (learnCtx) learnCtx.aiText = plain;  // 서식 제거는 사용자 교정이 아님

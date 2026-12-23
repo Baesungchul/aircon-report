@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════
-   guide_history.js — AI 글쓰기 지침의 수정 기록과 되돌리기 (2026-12-23 사용자 요청)
+   guide_history.js — AI 글쓰기 지침·학습한 규칙의 수정 기록과 되돌리기 (2026-12-23 사용자 요청)
    ----------------------------------------------------------------
    "지침을 수정했는데 이상해서 다시 이전으로 돌리고 싶을 수도 있잖아"
 
@@ -13,7 +13,7 @@
   'use strict';
   var H = window.GuideHistory = { MAX: 10, MAX_CHARS: 200000 };
   var LS = 'ai_guide_history';
-  var WHY = { base: '이전 지침', edit: '직접 수정', learn: '고친 글 반영', team: '팀 지침 받음', restore: '되돌림' };
+  var WHY = { base: '수정 전', edit: '직접 수정', learn: '고친 글 반영', team: '팀 지침 받음', restore: '되돌림' };
 
   function esc(s) { return String(s || '').replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function all() { try { var a = JSON.parse(localStorage.getItem(LS) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
@@ -48,29 +48,31 @@
     return d.getFullYear() + '.' + p(d.getMonth() + 1) + '.' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
 
-  /* o: { key, title, def(기본 지침 글자), now(지금 지침), z, onRestore(text) } */
+  /* 학습한 규칙(blog_learn.js)도 이 화면을 쓴다: word '규칙', fmt(저장값) → 보여 줄 글자
+     o: { key, title, def(기본 지침 글자), now(지금 지침), z, onRestore(text, 저장값, 다음 기록) } */
   H.open = function (o) {
     var ov = ClaudeAI._overlay('<div id="ghBox"></div>', o.z), box = ov.querySelector('#ghBox');
     var rows = H.list(o.key), show = -1;
-    var text = function (r) { return r.v === null ? (o.def || '') : r.v; };
+    var W = o.word || '지침';
+    var text = function (r) { return o.fmt ? o.fmt(r.v) : r.v === null ? (o.def || '') : r.v; };
     var close = function () { if (ov.parentNode) ov.parentNode.removeChild(ov); };
     var clip = function (s) { return s.length > 60 ? s.slice(0, 60) + '…' : s; };
     function paint() {
-      box.innerHTML = '<div style="font-size:16px;font-weight:800;margin-bottom:4px;">지침 수정 기록</div>' +
-        '<div style="font-size:11px;color:var(--mu);line-height:1.6;margin-bottom:8px;">' + esc(o.title) + ' · 최근 지침 ' + H.MAX + '개까지 이 폰에 보관합니다. 항목을 누르면 그때의 지침을 볼 수 있습니다.</div>' +
+      box.innerHTML = '<div style="font-size:16px;font-weight:800;margin-bottom:4px;">' + W + ' 수정 기록</div>' +
+        '<div style="font-size:11px;color:var(--mu);line-height:1.6;margin-bottom:8px;">' + esc(o.title) + ' · 최근 기록 ' + H.MAX + '개까지 이 폰에 보관합니다. 항목을 누르면 그때의 ' + W + '을 볼 수 있습니다.</div>' +
         rows.map(function (r, i) {
           var c = i ? H.changes(text(rows[i - 1]), text(r)) : { del: [], add: [] }, cur = i === rows.length - 1 && text(r) === o.now;
           var ln = c.del.map(function (x) { return '<div style="color:#b91c1c;text-decoration:line-through;">' + esc(clip(x)) + '</div>'; })
             .concat(c.add.map(function (x) { return '<div style="color:#15803d;">' + esc(clip(x)) + '</div>'; }));
           return '<div style="border-top:1px solid rgba(128,128,128,.18);padding:10px 0;">' +
             '<div class="ghRow" data-i="' + i + '" style="cursor:pointer;"><div style="font-size:13px;font-weight:700;">' + when(r.at) +
-              ' <span style="font-weight:400;font-size:11px;color:var(--mu);">' + (WHY[r.w] || '') + (r.v === null ? ' · 기본 지침' : '') + '</span>' +
-              (cur ? ' <span style="font-size:11px;color:var(--ac);">현재 지침</span>' : '') + '</div>' +
+              ' <span style="font-weight:400;font-size:11px;color:var(--mu);">' + (WHY[r.w] || '') + (r.v === null && !o.fmt ? ' · 기본 지침' : '') + '</span>' +
+              (cur ? ' <span style="font-size:11px;color:var(--ac);">현재 ' + W + '</span>' : '') + '</div>' +
             '<div style="font-size:11px;line-height:1.6;">' + ln.slice(0, 4).join('') +
               (ln.length > 4 ? '<div style="color:var(--mu);">외 ' + (ln.length - 4) + '줄</div>' : '') + '</div></div>' +
             (show === i ? '<div style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;background:var(--sf2);border-radius:8px;padding:10px;margin-top:8px;max-height:40vh;overflow:auto;">' +
               (esc(text(r)) || '(비어 있음)') + '</div>' +
-              (cur ? '' : '<button class="btn b-blue ghGo" data-i="' + i + '" style="width:100%;justify-content:center;margin-top:8px;">이 지침으로 되돌리기</button>') : '') +
+              (cur ? '' : '<button class="btn b-blue ghGo" data-i="' + i + '" style="width:100%;justify-content:center;margin-top:8px;">이 ' + W + '으로 되돌리기</button>') : '') +
           '</div>';
         }).reverse().join('') +
         '<button class="btn b-ghost" id="ghClose" style="width:100%;justify-content:center;margin-top:10px;">닫기</button>';
@@ -80,10 +82,10 @@
       });
       var go = box.querySelector('.ghGo');
       if (go) go.onclick = function () {
-        var r = rows[+go.getAttribute('data-i')];
-        if (!confirm(when(r.at) + ' 지침으로 되돌릴까요? 현재 지침은 수정 기록에 남습니다.')) return;
+        var gi = +go.getAttribute('data-i'), r = rows[gi];
+        if (!confirm(when(r.at) + ' ' + W + '으로 되돌릴까요? 현재 ' + W + '은 수정 기록에 남습니다.')) return;
         close();
-        o.onRestore(text(r));
+        o.onRestore(text(r), r.v, rows[gi + 1]);
       };
     }
     paint();

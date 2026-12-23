@@ -24,6 +24,23 @@ chk('전체 용량을 넘지 않는다', () => {
   let p = null; for (let i = 0; i < 60; i++) { const v = i + 'ㄱ'.repeat(6000); H.note('k' + (i % 6), p, v); p = null; }
   must(st.ai_guide_history.length < 230000, st.ai_guide_history.length);
 });
+chk('학습한 규칙도 같은 기록에 남고, 그 시점으로 되돌아간다', () => {
+  ctx.Profiles = { key: (b) => b, forCurrentWork: () => ({ id: 'pf_1' }), allKeysFor: (b) => [b, b + '__pf_2'] };
+  vm.runInContext(rd('blog_learn.js'), ctx);
+  const B = ctx.BlogLearn, K = 'ai_blog_tone_rules', r = (t) => ({ type: 'tone', rule: t, before: '', after: '', replaces: '' });
+  B.apply([r('가')], 'pf_1'); B.apply([r('나')], 'pf_1');
+  const h = H.list(K); must(h.map(x => JSON.parse(x.v).length).join() === '0,1,2', JSON.stringify(h));
+  B.save('tone', JSON.parse(h[1].v), 'pf_1', 'restore');
+  must(B.list('tone').map(x => x.t).join() === '가' && H.list(K).length === 4);
+});
+chk('말투를 되돌리면 그 뒤의 예시 글만 빠진다', () => {
+  st.ai_blog_style_samples = JSON.stringify([{ t: '전', at: 10 }, { t: '후', at: 30 }]); st.ai_blog_style_samples__pf_2 = JSON.stringify([{ t: '후', at: 20 }]);
+  ctx.BlogLearn.dropSamplesSince(20);
+  must(st.ai_blog_style_samples === '[{"t":"전","at":10}]' && st.ai_blog_style_samples__pf_2 === '[]');
+});
+chk('「이번만」이면 말투 예시도 저장하지 않는다', () => {
+  must(!/saveStyleSample\((?!aiText)/.test(rd('ai.js').replace(/\/\*[\s\S]*?\*\//g, '')), '확인 없이 저장하는 곳이 남아 있습니다');
+});
 chk('서버 백업에 넣지 않는다', () => must(/SKIP_KEYS = \{[^}]*'ai_guide_history'/.test(rd('appdata_backup.js'))));
 chk('지침이 저장되는 두 경로(직접·팀)가 모두 기록한다', () => must((rd('ai.js').match(/GuideHistory\.note\(/g) || []).length === 2));
 console.log((bad ? '❌ 실패 ' + bad : '✅ 통과') + ' / ' + ok + '건'); process.exit(bad ? 1 : 0);

@@ -77,6 +77,15 @@ const mk = (k, n) => '(사진: ' + { before: '🔴 작업 전', after: '🟢 작
     const o = M.alignText(mk('before', 2) + '|' + mk('before', 3) + '|' + mk('before', 4));
     must(o === mk('before', 2) + '||' + mk('before', 3), o);
   });
+  await chk('구조 — 자동은 차례대로, 날짜가 다르면 하루 기록형을 빼고, 고르면 그대로', () => {
+    const ai = fs.readFileSync(path.join(__dirname, '..', 'www', 'js', 'ai.js'), 'utf8');
+    const a = ai.indexOf('  var MIX_STRUCTS = ['), b = ai.indexOf('  function mixStructGuide(', a), st = {};
+    const c = { localStorage: { getItem: k => st[k] || null, setItem: (k, v) => { st[k] = v; } } };
+    vm.createContext(c); vm.runInContext(ai.slice(a, b) + ';this.f = mixStructOf;', c);
+    const seq = (d, n) => Array.from({ length: n }, () => c.f('auto', d).id).join();
+    must(seq(true, 4) === 'group,diff,day,group'); must(!seq(false, 6).includes('day'));
+    const n = st.ai_blog_mix_struct_next; must(c.f('day', false).id === 'day' && st.ai_blog_mix_struct_next === n, '직접 골랐는데 차례가 넘어갔습니다');
+  });
   await chk('닫으면 한 작업 글로 돌아간다', () => { M.end(); must(M.active() === null); });
   console.log((bad ? '❌ 실패 ' + bad : '✅ 통과') + ' / ' + ok + '건');
   process.exit(bad ? 1 : 0);

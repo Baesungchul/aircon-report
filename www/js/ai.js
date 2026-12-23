@@ -1552,24 +1552,53 @@
     });
     return L.join('\n').trim();
   }
-  function mixStructGuide(works, photos) {
+  /* ★ 2026-12-24 합친 글 구조 3종 (사용자 요청: 기본 자동 + 직접 선택).
+     ⚠️ id 를 바꾸면 사용자가 고른 값(localStorage)이 안 맞는다.
+     ☠️ 어떤 구조든 작업마다 자기 문단이 따로 있어야 한다. 한 문단에 섞으면 사진이 갈 자리가 없다. */
+  var MIX_STRUCTS = [
+    { id: 'group', name: '작업별 모음형', desc: '작업마다 소제목', guide: [
+      '- 첫 문단: {언제} 지역과 건수, 작업 종류를 한두 문장으로 적습니다.',
+      '- 본문: 작업마다 소제목을 하나씩 두고 [작업 1]부터 순서대로 씁니다. 소제목은 지역이나 단지명과 작업 대상으로 짓습니다.',
+      '- 작업마다 다른 점(기기, 상태, 처리 내용)을 중심으로 씁니다. 공통된 과정은 한 번만 설명하고 반복하지 않습니다.'] },
+    { id: 'diff', name: '비교형', desc: '작업마다 다른 점을 중심으로', guide: [
+      '- 첫 문단: 이번 작업들이 기기, 오염 상태, 처리 방법에서 어떻게 달랐는지 한두 문장으로 적습니다.',
+      '- 본문: 작업마다 소제목을 하나씩 두고, 소제목은 그 작업에서 다른 점으로 짓습니다. 둘째 작업부터는 앞 작업과 다른 점을 먼저 적습니다.',
+      '- 마지막 문단 앞에 작업별 차이를 정리한 문단을 하나 넣습니다. 이 문단에는 사진 마커를 넣지 않습니다.',
+      '- 차이는 [작업 정보]와 사진에서 확인되는 것만 적습니다. 뚜렷한 차이가 없으면 지어내지 않고 각 작업의 내용을 적습니다.'] },
+    { id: 'day', name: '하루 기록형', desc: '작업한 순서대로, 소제목 없이', guide: [
+      '- 소제목을 쓰지 않습니다. [작업 1]부터 작업한 순서대로 문단을 이어서 씁니다.',
+      '- 첫 문단: 첫 작업의 지역과 기기로 바로 시작합니다.',
+      '- 작업이 바뀔 때는 새 문단으로 나누고, 그 문단의 첫 문장에 지역이나 단지명과 기기를 적습니다.',
+      '- 이동 과정, 날씨, 시각처럼 [작업 정보]에 없는 내용은 쓰지 않습니다.'] }
+  ];
+  var MIX_PICK_LS = 'ai_blog_mix_struct_pick', MIX_NEXT_LS = 'ai_blog_mix_struct_next';
+  function mixPick() { try { return localStorage.getItem(MIX_PICK_LS) || 'auto'; } catch (e) { return 'auto'; } }
+  /* 자동이면 차례대로. 하루 기록형은 날짜가 모두 같을 때만 자동으로 고른다 */
+  function mixStructOf(pick, oneDay) {
+    var hit = MIX_STRUCTS.filter(function (x) { return x.id === pick; })[0];
+    if (hit) return hit;
+    var list = MIX_STRUCTS.filter(function (x) { return oneDay || x.id !== 'day'; }), n = 0;
+    try { n = parseInt(localStorage.getItem(MIX_NEXT_LS) || '0', 10) || 0; localStorage.setItem(MIX_NEXT_LS, String(n + 1)); } catch (e) {}
+    return list[Math.abs(n) % list.length];
+  }
+  function mixStructGuide(works, photos, pick) {
     var n = works.length;
     /* 사진 사이에 2~3문장을 쓰게 하므로 사진이 많으면 그만큼 길어야 한다(사진 1장에 약 90자) */
     var lo = Math.max(250 * n + 300, 90 * photos + 200);
     var oneDay = works.every(function (w) { return w.date === works[0].date; });
+    var st = mixStructOf(pick, oneDay);
     return [
-      '[이번 글의 구조 — 작업 ' + n + '건 모음형]',
+      '[이번 글의 구조 — 작업 ' + n + '건 · ' + st.name + ']',
       '- 서로 다른 작업 ' + n + '건을 글 1편으로 씁니다.',
-      '- 분량: ' + lo.toLocaleString() + '~' + (lo + 400).toLocaleString() + '자.',
-      '- 첫 문단: ' + (oneDay ? '하루 동안 작업한' : '작업한') + ' 지역과 건수, 작업 종류를 한두 문장으로 적습니다.',
-      '- 본문: 작업마다 소제목을 하나씩 두고 [작업 1]부터 순서대로 씁니다. 소제목은 지역이나 단지명과 작업 대상으로 짓습니다. 「작업 1」 같은 번호는 글에 쓰지 않습니다.',
-      '- 각 소제목 아래에는 그 작업의 정보와 사진만 씁니다. 다른 작업의 내용과 섞지 않습니다.',
-      '- 작업마다 다른 점(기기, 상태, 처리 내용)을 중심으로 씁니다. 공통된 과정은 한 번만 설명하고 반복하지 않습니다.',
+      '- 분량: ' + lo.toLocaleString() + '~' + (lo + 400).toLocaleString() + '자.'
+    ].concat(st.guide.map(function (x) { return x.replace('{언제}', oneDay ? '하루 동안 작업한' : '작업한'); }), [
+      '- 「작업 1」 같은 번호는 글에 쓰지 않습니다.',
+      '- 각 작업의 문단에는 그 작업의 정보와 사진만 씁니다. 다른 작업의 내용과 섞지 않습니다.',
       '- 마지막 문단: 문의 안내.'
-    ].join('\n');
+    ]).join('\n');
   }
   function mixMarkGuide(works, items) {
-    var L = ['[작업별 사진 자리 — 마커는 반드시 해당 작업의 소제목 아래에만 넣는다]'];
+    var L = ['[작업별 사진 자리 — 마커는 반드시 해당 작업을 쓴 문단 사이에만 넣는다]'];
     works.forEach(function (w, i) {
       var mk = items.filter(function (x) { return x.w === i; }).map(function (x) { return markerOf(x.kind, x.n); });
       L.push('- [작업 ' + (i + 1) + ']: ' + (mk.length ? mk.join(' ') : '사진 없음 (마커를 넣지 않음)'));
@@ -1578,7 +1607,7 @@
     return L.join('\n');
   }
   /* 돌려주는 값: { text, mix } */
-  async function generateMixPost(works, memo) {
+  async function generateMixPost(works, memo, pick) {
     var ch = CHANNELS.naver, items = await collectMixImages(works);
     var inv = { before: 0, after: 0, special: 0, total: items.length };
     items.forEach(function (x) { inv[x.kind]++; });
@@ -1590,7 +1619,7 @@
     if (rb) sys.push(rb);
     sys = sys.concat(guideBlocks('naver', guide));
     /* 한 작업 기준으로 적어 둔 분량·소제목 지침이 이기면 작업별로 나뉘지 않는다 → 사용자 지침 뒤 */
-    sys.push('[이번 글은 여러 작업을 묶는 글입니다 — 분량·소제목·순서는 이 구조를 따르고, 나머지는 위 사용자 지침을 따릅니다]\n' + mixStructGuide(works, items.length));
+    sys.push('[이번 글은 여러 작업을 묶는 글입니다 — 분량·소제목·순서는 이 구조를 따르고, 나머지는 위 사용자 지침을 따릅니다]\n' + mixStructGuide(works, items.length, pick));
     var content = [];
     items.forEach(function (x, i) {
       content.push({ type: 'text', text: '[사진 ' + (i + 1) + '] 이 사진 = ' + markerOf(x.kind, x.n) + ' 자리 · [작업 ' + (x.w + 1) + '] ' + _KIND_TX[x.kind] });
@@ -1599,7 +1628,7 @@
     content.push({ type: 'text', text: '아래 작업 ' + works.length + '건의 정보' + (items.length ? '와 사진' : '') + '을 바탕으로 ' + ch.label + ' 글 1편을 작성해줘.\n\n[작업 정보]\n' + mixMetaText(works) +
       (memo ? '\n\n[추가 메모/강조점 — 글 전체]\n' + memo : '') +
       '\n\n※ 글 맨 위에 [추천 제목] 세 개를 먼저 적고, 빈 줄 하나 뒤부터 본문을 써줘.' +
-      (markGuide ? '\n\n※ 마커를 빠짐없이, 각 작업의 소제목 아래 문단 사이에 넣어줘.' : '') });
+      (markGuide ? '\n\n※ 마커를 빠짐없이, 각 작업을 쓴 문단 사이에 넣어줘.' : '') });
     /* ⚠️ 4000 은 서버(vercel-proxy MAX_TOKENS_CAP)의 상한이다 */
     var out = await callClaude({ model: getBlogModel(), max_tokens: Math.min(4000, 2200 + 400 * works.length), system: sys.join('\n\n'), messages: [{ role: 'user', content: content }] });
     out = MultiPost.fixMarkers(out, items, markerOf);
@@ -2545,7 +2574,7 @@
         }).join('') + '</div>' +
         (loading ? '<div style="font-size:11px;color:var(--mu);margin-bottom:6px;">작업 목록을 불러오는 중...</div>' : '') +
         (note ? '<div style="font-size:11px;color:var(--mu);margin-bottom:6px;">' + esc(note) + '</div>' : '') +
-        (many ? '<div style="font-size:11px;color:var(--mu);margin-bottom:6px;line-height:1.6;">작업별 소제목으로 나눈 글 1편을 만듭니다. 사진은 합쳐서 최대 ' + MultiPost.MAX_PHOTOS + '장까지 작업별로 나누어 넣습니다. 글은 열린 작업에 저장됩니다.</div>' : '') +
+        (many ? '<div style="font-size:11px;color:var(--mu);margin-bottom:6px;line-height:1.6;">선택한 작업을 묶어 글 1편을 만듭니다. 사진은 합쳐서 최대 ' + MultiPost.MAX_PHOTOS + '장까지 작업별로 나누어 넣습니다. 글은 열린 작업에 저장됩니다.</div>' : '') +
         (adding ? '<input type="date" id="mixDate" class="cust-memo" style="width:100%;padding:8px;margin-bottom:10px;box-sizing:border-box;min-height:0;">'
                 : '<button type="button" class="btn b-ghost b-xs" id="mixAdd" style="margin-bottom:10px;">다른 날짜 작업 추가</button>');
       box.querySelectorAll('.mixChk').forEach(function (c) {
@@ -2597,6 +2626,14 @@
         : '<div style="font-size:12px;color:#e06;margin-bottom:10px;">작업탭에 열린 작업이 없습니다. 달력에서 작업을 <b>열기</b>한 뒤 다시 시도하세요.</div>') +
       quotaBadge('blog', 'AI 글작성') +
       (_mixOn ? '<div id="aiMixBox"></div>' : '') +
+      /* 여러 작업일 때만 보인다 (2026-12-24) */
+      (_mixOn
+        ? '<div id="aiMixOnly" style="display:none;"><label style="font-size:12px;color:var(--mu);font-weight:700;">글 구조</label>' +
+          '<select id="aiMixStruct" class="cust-memo" style="width:100%;margin:4px 0 10px;padding:8px;">' +
+            '<option value="auto">자동 (매번 다른 구조)</option>' +
+            MIX_STRUCTS.map(function (st) { return '<option value="' + st.id + '">' + st.name + ' — ' + st.desc + '</option>'; }).join('') +
+          '</select></div>'
+        : '') +
       '<div id="aiOneOnly">' +
       /* ★ 2026-12-12 글 구조 고르기 (네이버만, 사용자 요청) — 기본은 자동(매번 다른 구조) */
       (chId === 'naver'
@@ -2638,11 +2675,17 @@
     document.getElementById('aiBlogGuide').onclick = function () { openChannelGuideline(chId); };
     var _stSel = document.getElementById('aiBlogStruct');
     if (_stSel) { _stSel.value = getStructPick(); if (!_stSel.value) _stSel.value = 'auto'; }
+    var _mixSt = document.getElementById('aiMixStruct');
+    if (_mixSt) {
+      _mixSt.value = mixPick(); if (!_mixSt.value) _mixSt.value = 'auto';
+      _mixSt.onchange = function () { try { localStorage.setItem(MIX_PICK_LS, _mixSt.value); } catch (e) {} };
+    }
     /* 작업 목록이 길어지면 맨 아래 [글 생성] 이 하단 탭에 가려진다 — 끝까지 올릴 수 있게 여백을 준다 */
     if (_mixOn) ov.style.paddingBottom = 'calc(96px + var(--sa-bottom,0px))';
     var _mixSel = _mixOn ? mountMixPicker(ov.querySelector('#aiMixBox'), ov.querySelector('#aiOneOnly'), apt, function (many) {
       /* 추가 메모 칸에는 열린 작업의 메모가 채워져 있다. 여러 작업이면 그 메모는 작업별로 따로
          전달하므로(multi_post.js) 칸에서 빼고, 1건으로 돌아오면 다시 채운다. 직접 적은 글은 지키지 않으면 안 된다. */
+      ov.querySelector('#aiMixOnly').style.display = many ? '' : 'none';
       var ta = ov.querySelector('#aiBlogMemo'), hint = ov.querySelector('#aiMemoHint'), saved = String(workPostMemo || '');
       if (many && saved && ta.value.indexOf(saved) === 0) ta.value = ta.value.slice(saved.length).replace(/^\n+/, '');
       else if (!many && saved && ta.value.indexOf(saved) < 0) ta.value = [saved, ta.value].filter(Boolean).join('\n');
@@ -2696,7 +2739,7 @@
         var _sel = _mixSel ? _mixSel() : [];
         if (_sel.length > 1) {
           var _works = await MultiPost.loadWorks(_sel);
-          var _r = await generateMixPost(_works, memo);
+          var _r = await generateMixPost(_works, memo, _mixSt ? _mixSt.value : 'auto');
           try { if (window.Subs) Subs.consumeAI('blog'); } catch (e) {}   // 글 1편 = 1회
           var _cut = ClaudeAI.wasTruncated();
           await MultiPost.begin(_r.mix, _works);

@@ -8,6 +8,7 @@
    - 두 손가락으로 확대·축소. 기기가 광학/센서 줌을 지원하면 그것을 쓰고(화질 유지),
      지원하지 않으면 화면 가운데를 잘라 키우는 디지털 줌으로 동작한다
    - 미리보기와 저장 사진 왼쪽 아래에 촬영 날짜·시간을 표시한다
+     왼쪽 「날짜 표시」 버튼으로 넣거나 뺀다. 고른 값은 다음 촬영에도 유지 - localStorage 'ac_cam_stamp_v1'
    - 닫기 버튼 아래 「세로 고정」 버튼을 누르면 회전 고정이 풀려 가로로 돌려 찍을 수 있다.
      카메라를 닫으면 항상 세로 고정으로 돌아간다 (나머지 화면은 세로 레이아웃만 있음).
      네이티브 플러그인 ScreenRotation 이 없는 옛 빌드에서는 버튼을 숨긴다.
@@ -61,6 +62,25 @@
     }
   }
 
+  // ★ 날짜·시간 넣기/빼기 (2026-12-24 사용자 요청) — 저장값이 없으면 넣는다(기존 동작)
+  const CAM_STAMP_KEY = 'ac_cam_stamp_v1';
+  let stampOn = true;
+  function readStampOn() {
+    try { return localStorage.getItem(CAM_STAMP_KEY) !== '0'; } catch (e) { return true; }
+  }
+  function updateStampBtn() {
+    var ic = overlayEl && overlayEl.querySelector('#camDateIc'), tx = overlayEl && overlayEl.querySelector('#camDateTx');
+    var el = overlayEl && overlayEl.querySelector('#camStamp');
+    if (ic) { ic.style.background = stampOn ? 'rgba(15,118,110,.85)' : 'rgba(0,0,0,.5)'; ic.style.opacity = stampOn ? '1' : '.6'; }
+    if (tx) tx.textContent = stampOn ? '날짜 표시' : '날짜 없음';
+    if (el) el.style.display = stampOn ? '' : 'none';   // 미리보기도 저장 사진과 같게
+  }
+  function toggleStamp() {
+    stampOn = !stampOn;
+    try { localStorage.setItem(CAM_STAMP_KEY, stampOn ? '1' : '0'); } catch (e) {}
+    updateStampBtn();
+  }
+
   // ★ 촬영 날짜·시간 문자열 — 삼성 기본 카메라 워터마크와 같은 형식
   //   예: 2026년 12월 17일 오전 12:19  (12시간제, 초 없음, 자정·정오는 12시)
   function stampText(d) {
@@ -93,6 +113,8 @@
     var el = overlayEl && overlayEl.querySelector('#camStamp');
     if (!el) return;
     var stage = overlayEl.querySelector('#camStage');
+    stampOn = readStampOn();
+    updateStampBtn();
     var tick = function () {
       // 미리보기도 저장 사진과 같은 비율로 (미리보기 칸의 짧은 변 = 높이)
       var base = stage ? stage.clientHeight : 0;
@@ -285,6 +307,13 @@
           'display:flex;align-items:center;justify-content:center;font-size:20px;">🔒</span>' +
         '<span id="camRotTx" style="font-size:11px;font-weight:700;white-space:nowrap;">세로 고정</span>' +
       '</button>' +
+      /* 날짜·시간 넣기/빼기 — 회전 버튼 아래. 오른쪽에 두면 가로일 때 셔터와 겹친다 */
+      '<button id="camDate" type="button" style="position:absolute;top:142px;left:8px;width:56px;padding:0;' +
+        'border:none;background:transparent;color:#fff;display:flex;flex-direction:column;align-items:center;gap:3px;">' +
+        '<span id="camDateIc" style="width:44px;height:44px;border-radius:50%;' +
+          'display:flex;align-items:center;justify-content:center;font-size:20px;">🕒</span>' +
+        '<span id="camDateTx" style="font-size:11px;font-weight:700;white-space:nowrap;text-shadow:0 1px 3px #000;">날짜 표시</span>' +
+      '</button>' +
       '<div style="position:absolute;top:14px;right:14px;">' +
         '<button id="camFlip" type="button" style="width:44px;height:44px;border:none;border-radius:50%;' +
           'background:rgba(0,0,0,.5);color:#fff;font-size:20px;">🔄</button>' +
@@ -307,6 +336,7 @@
     overlayEl.querySelector('#camFlip').addEventListener('click', flip);
     overlayEl.querySelector('#camRes').addEventListener('click', openResMenu);
     overlayEl.querySelector('#camRot').addEventListener('click', toggleRotation);
+    overlayEl.querySelector('#camDate').addEventListener('click', toggleStamp);
     // 두 손가락 확대·축소 (화면 전체에서 받음 — 미리보기 밖에서 벌려도 동작)
     overlayEl.addEventListener('touchstart', onTouchStart, { passive: false });
     overlayEl.addEventListener('touchmove', onTouchMove, { passive: false });
@@ -375,7 +405,7 @@
     const c = canvas.getContext('2d');
     if (facing === 'user') { c.translate(OUT_W, 0); c.scale(-1, 1); }  // 전면은 좌우 반전 보정
     c.drawImage(videoEl, sx, sy, sw, sh, 0, 0, OUT_W, OUT_H);  // 동기 — 이 시점에 프레임 확보됨
-    drawStamp(c, OUT_W, OUT_H, new Date());  // 왼쪽 아래 촬영 날짜·시간
+    if (stampOn) drawStamp(c, OUT_W, OUT_H, new Date());  // 왼쪽 아래 촬영 날짜·시간
 
     // dataUrl 동기 추출 (재압축 단계 생략 → 지연 최소화)
     const dataUrl = canvas.toDataURL('image/jpeg', 0.85);

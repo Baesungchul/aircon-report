@@ -128,7 +128,6 @@ console.log('\n── 세 기능 모두 같은가 (블로그 · 견적서 · 일
 /* ⚠️ 기준점은 **sys 에 붙이는 그 줄**이어야 한다. 이름만 찾으면 아래쪽에서
    같은 이름을 다시 쓰는 자리(예: 블로그의 normalizeMarkers 분기)에 걸려 헛다리를 짚는다. */
 const SPOTS = [
-  ['블로그·SNS', 'async function generatePost(', "sys += '\\n\\n' + markGuide;", 2],
   ['견적서',     'async function generateQuote(', 'sys += buildQuoteFewShot();', 1],
   /* 2026-11-12 일정 분석은 예시를 OCR 뒤에 붙이게 되어(비슷한 예시 고르기) 본문 범위를 넓힌다 */
   ['일정 분석',  'async function extractSchedule(', 'sys += buildFewShot(srcText);', 1, 9000]
@@ -155,6 +154,22 @@ SPOTS.forEach(([name, sig, lastRule, exN, span]) => {
     must(n === exN, name + ' 예외가 ' + n + '개입니다 (' + exN + '개여야 합니다)');
     return m[1].replace(/\s+/g, ' ').trim();
   });
+});
+
+/* 2026-12-23 블로그·SNS 는 머리말을 guideBlocks() 가 붙인다(학습한 규칙과의 순서를 정하느라) */
+chk('☠️ 블로그·SNS — 지침이 앱 규칙 뒤에 붙고, 예외는 2개다', () => {
+  const g = fnBody('function guideBlocks(', 900);
+  const m = g.match(/userGuideHead\(\[([^\]]*)\]\)/);
+  must(m && m[1].split(',').length === 2, '예외가 2개가 아닙니다');
+  const b = fnBody('async function generatePost(', 4000);
+  const rule = b.indexOf("sys += '\\n\\n' + markGuide;"), user = b.indexOf('guideBlocks(chId, guide)');
+  must(rule > 0 && user > rule, '지침이 앱 규칙보다 앞에 있습니다');
+  return '맨 뒤';
+});
+chk('☠️ 직접 쓴 지침 > 학습한 규칙 > 기본 지침', () => {
+  const g = fnBody('function guideBlocks(', 900);
+  must(/written \? learned\.concat\(g\) : g\.concat\(learned\)/.test(g), '순서가 바뀌었습니다');
+  return '순서 맞음';
 });
 
 chk('☠️ 옛 머리말이 한 군데도 안 남았다', () => {

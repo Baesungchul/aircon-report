@@ -1,0 +1,283 @@
+/* ═══════════════════════════════════════════════════════════════
+   blog_learn.js — 고친 글에서 말투와 내용을 배워 다음 글에 반영 (2026-12-23 사용자 요청)
+   ----------------------------------------------------------------
+   "수정된 어투를 앞으로 반영하도록 학습하게 하고 싶어"
+   "내용에서 잘못된 부분을 수정했을 때 그것도 반영되도록 했으면 해"
+
+   결과 화면을 닫을 때, 처음 글과 달라진 문장만 AI 에게 보내 세 가지로 나눈다.
+     · tone 말투        → 업종 공통으로 저장. 네이버 블로그 글에 적용
+     · fact 작업 내용   → 업종별로 저장. 네이버·당근·인스타·페이스북 글에 적용
+     · once 이 작업의 사실 → 규칙으로 저장하지 않는다. 이 작업의 「추가 메모」에 넣는다
+   사용자가 확인하고 고른 것만 저장한다.
+
+   ☠️ once 를 규칙으로 저장하지 말 것 — 한 현장의 기기·숫자가 다른 고객 글에 나온다.
+   ⚠️ 저장 키는 localStorage 라 설정 백업(AppData.collect)에 저절로 담긴다.
+═══════════════════════════════════════════════════════════════ */
+(function () {
+  'use strict';
+  var B = window.BlogLearn = { MAX: 10 };
+  var TONE_LS = 'ai_blog_tone_rules', FACT_LS = 'ai_blog_fact_rules', OFF_LS = 'ai_blog_learn_off';
+  var SNS = { naver: 1, daangn: 1, insta: 1, facebook: 1 };
+  var TITLE = { tone: '말투', fact: '작업 내용', once: '이 작업에만 해당하는 내용' };
+
+  function esc(s) { return String(s || '').replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function toast(m, t) { if (typeof showToast === 'function') showToast(m, t || 'ok'); }
+  B.off = function () { try { return localStorage.getItem(OFF_LS) === '1'; } catch (e) { return false; } };
+  function curPf() { try { var p = Profiles.forCurrentWork(); return (p && p.id) || ''; } catch (e) { return ''; } }
+  function keyOf(type, pfId) {
+    if (type === 'tone') return TONE_LS;
+    try { return Profiles.key(FACT_LS, pfId || curPf()); } catch (e) { return FACT_LS; }
+  }
+  B.list = function (type, pfId) {
+    try { var a = JSON.parse(localStorage.getItem(keyOf(type, pfId)) || '[]'); return Array.isArray(a) ? a.filter(function (x) { return x && x.t; }) : []; }
+    catch (e) { return []; }
+  };
+  B.save = function (type, arr, pfId) {
+    try { localStorage.setItem(keyOf(type, pfId), JSON.stringify(arr.slice(-B.MAX))); } catch (e) { return false; }
+    try { if (window.CloudBackup && CloudBackup.push) CloudBackup.push(true); } catch (e) {}
+    return true;
+  };
+
+  /* ── 바뀐 문장 찾기 ───────────────────────────────── */
+  function key(s) { return s.replace(/[\s.,!?~·…'"「」“”‘’]/g, ''); }
+  function sentences(text) {
+    var t = String(text || '').replace(/\r/g, '');
+    var titles = [];
+    t = t.replace(/\[?추천 제목\]?\s*\n((?:\s*\d+\.\s*.+(?:\n|$)){1,3})/, function (all, b) {
+      b.split('\n').forEach(function (l) { l = key(l.replace(/^\s*\d+\.\s*/, '')); if (l) titles.push(l); });
+      return '\n';
+    });
+    t = t.replace(/[\(（]\s*(?:사진|이미지)\s*[:：]?[^)）]*[\)）]/g, '\n');
+    var out = [];
+    t.split('\n').forEach(function (l) {
+      l = l.replace(/^\s*(?:#{1,6}\s+|[-*+•]\s+|>\s?)/, '').replace(/\*\*(.+?)\*\*/g, '$1').trim();
+      if (!l || /^#\S/.test(l)) return;                       // 빈 줄·해시태그 줄
+      l.split(/([.!?]+)\s+/).reduce(function (a, x, i) { if (i % 2) a[a.length - 1] += x; else a.push(x); return a; }, [])
+        .forEach(function (s) { s = s.trim(); if (key(s)) out.push(s); });
+    });
+    return { s: out, titles: titles };
+  }
+  /* [{a: 처음 글, b: 고친 글}] — 한쪽이 비면 지운 문장 또는 새로 쓴 문장 */
+  B.diff = function (before, after) {
+    var X = sentences(before), Y = sentences(after), a = X.s, b = Y.s, i, j, L = [];
+    b = b.filter(function (s) { return X.titles.indexOf(key(s)) < 0; });   // 추천 제목을 골라 남긴 것은 수정이 아니다
+    for (i = a.length; i >= 0; i--) {
+      L[i] = [];
+      for (j = b.length; j >= 0; j--) {
+        L[i][j] = (i === a.length || j === b.length) ? 0
+          : key(a[i]) === key(b[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+      }
+    }
+    var out = [], ra = [], rb = [];
+    var flush = function () { if (ra.length || rb.length) out.push({ a: ra.join(' '), b: rb.join(' ') }); ra = []; rb = []; };
+    i = 0; j = 0;
+    while (i < a.length || j < b.length) {
+      if (i < a.length && j < b.length && key(a[i]) === key(b[j])) { flush(); i++; j++; }
+      else if (j >= b.length || (i < a.length && L[i + 1][j] >= L[i][j + 1])) ra.push(a[i++]);
+      else rb.push(b[j++]);
+    }
+    flush();
+    return out;
+  };
+
+  /* ── AI 에게 분류를 맡긴다 ─────────────────────────── */
+  var SYS = [
+    '당신은 사용자가 AI 초안을 고친 부분을 보고, 다음 글에 반영할 규칙을 뽑는 편집자입니다.',
+    '고친 부분만 근거로 삼고, 근거가 약하면 뽑지 않습니다.',
+    '',
+    '[분류]',
+    '- tone: 말투. 문장 끝맺음, 호칭, 자주 바꾸는 단어, 문장 길이처럼 사실은 그대로이고 표현만 바뀐 것.',
+    '- fact: 작업 내용이 틀려서 고친 것 중 다른 현장의 글에도 똑같이 적용되는 것. 작업 방법과 순서, 쓰는 장비·약품, 부품 이름, 하지 않는 작업, 서비스 지역, 업체 방침.',
+    '- once: 이번 현장에만 해당하는 사실. 기기 종류, 대수, 날짜, 지역, 오염 상태, 가격, 소요 시간, 사진 설명.',
+    '- fact 와 once 중 어느 쪽인지 분명하지 않으면 once 로 둡니다.',
+    '- 한 번 바꾼 단어 하나를 넓은 규칙으로 부풀리지 않습니다. 오타와 띄어쓰기, 단순히 줄인 것은 뽑지 않습니다.',
+    '- 문장을 지운 것은 내용이 틀렸다고 볼 근거가 있을 때만 뽑습니다.',
+    '',
+    '[작성]',
+    '- rule 은 AI 에게 주는 지시문으로 80자 안에 씁니다. 「합니다」체로, 무엇을 어떻게 쓰는지 분명하게 적습니다. 예: 문장 끝을 「~했어요」로 씁니다.',
+    '- once 의 rule 은 지시문이 아니라 맞는 사실만 적습니다. 예: 기기는 스탠드가 아니라 벽걸이 2대입니다.',
+    '- before, after 에는 바뀐 부분만 40자 안으로 적습니다.',
+    '- 동·호수, 고객 이름, 전화번호, 상세 주소, 고객 상호는 어디에도 적지 않습니다.',
+    '- [이미 저장된 규칙]과 같은 뜻이면 뽑지 않습니다. 어긋나면 새 규칙을 뽑고 replaces 에 그 번호를 적습니다.',
+    '- 모두 합쳐 6개까지만 뽑습니다.',
+    '',
+    '[출력 — 이 JSON 배열만. 설명이나 코드블록 표시 없이. 뽑을 것이 없으면 []]',
+    '[{"type":"tone","rule":"...","before":"...","after":"...","replaces":""}]'
+  ].join('\n');
+
+  var PRIVATE = /01\d[-\s.]?\d{3,4}[-\s.]?\d{4}|\d+\s*동\s*\d+\s*호|\d{3,4}\s*호/;
+  B.parse = function (raw, chId) {
+    var t = String(raw || ''), a = t.indexOf('['), b = t.lastIndexOf(']');
+    if (a < 0 || b < a) throw new Error('응답 형식 오류');
+    return JSON.parse(t.slice(a, b + 1)).filter(function (x) {
+      return x && TITLE[x.type] && typeof x.rule === 'string' && x.rule.trim() &&
+        !(x.type === 'tone' && chId !== 'naver') &&
+        !PRIVATE.test([x.rule, x.before, x.after].join(' '));
+    }).slice(0, 6).map(function (x) {
+      var cut = function (v, n) { return String(v || '').replace(/\s+/g, ' ').trim().slice(0, n); };
+      return { type: x.type, rule: cut(x.rule, 120), before: cut(x.before, 60), after: cut(x.after, 60), replaces: cut(x.replaces, 4) };
+    });
+  };
+  async function analyze(o, pairs) {
+    var old = [];
+    B.list('tone').forEach(function (r, i) { old.push('T' + (i + 1) + ' (tone) ' + r.t); });
+    B.list('fact', o.pfId).forEach(function (r, i) { old.push('F' + (i + 1) + ' (fact) ' + r.t); });
+    var L = ['[고친 부분]'];
+    pairs.slice(0, 25).forEach(function (p, i) {
+      L.push((i + 1) + '.', '처음: ' + (p.a.slice(0, 400) || '(없음 — 새로 쓴 문장)'), '고침: ' + (p.b.slice(0, 400) || '(지움)'));
+    });
+    if (o.asks && o.asks.length) L.push('', '[사용자가 AI 에게 고쳐 달라고 적은 말]', o.asks.map(function (x) { return '- ' + x.slice(0, 300); }).join('\n'));
+    if (old.length) L.push('', '[이미 저장된 규칙]', old.join('\n'));
+    var raw = await ClaudeAI.callClaude({ max_tokens: 1200, system: SYS, messages: [{ role: 'user', content: L.join('\n') }] });
+    return B.parse(raw, o.chId);
+  }
+
+  /* 고른 규칙 저장. 어긋나는 옛 규칙(replaces)은 지운다 */
+  B.apply = function (items, pfId) {
+    ['tone', 'fact'].forEach(function (type) {
+      var add = items.filter(function (x) { return x.type === type; });
+      if (!add.length) return;
+      var drop = {}, pre = type === 'tone' ? 'T' : 'F';
+      add.forEach(function (x) { if (x.replaces.charAt(0) === pre) drop[x.replaces.slice(1)] = 1; });
+      var arr = B.list(type, pfId).filter(function (r, i) {
+        return !drop[i + 1] && !add.some(function (x) { return key(x.rule) === key(r.t); });
+      });
+      add.forEach(function (x) { arr.push({ t: x.rule, a: x.before, b: x.after, at: Date.now() }); });
+      B.save(type, arr, pfId);
+    });
+  };
+  function addMemo(items) {
+    var add = items.map(function (x) { return x.rule; }).filter(function (t) { return String(workPostMemo || '').indexOf(t) < 0; });
+    if (!add.length) return;
+    workPostMemo = [String(workPostMemo || '').trim()].concat(add).filter(Boolean).join('\n');
+    try { if (typeof sessionAutoSave === 'function') sessionAutoSave(); } catch (e) {}
+    try { ClaudeAI.persistPostsToFolder(); } catch (e) {}
+  }
+
+  /* 결과 화면을 닫은 뒤 부른다. o: {base, text, chId, asks, mix} */
+  B.offer = function (o) {
+    if (B.off() || !SNS[o.chId]) return false;
+    var pairs = B.diff(o.base, o.text);
+    if (!pairs.length && !(o.asks && o.asks.length)) return false;
+    o.pfId = curPf();
+    var ov = ClaudeAI._overlay('<div id="blBox"></div>', 870), box = ov.querySelector('#blBox'), gone = false;
+    var close = function () { gone = true; if (ov.parentNode) ov.parentNode.removeChild(ov); };
+    var head = '<div style="font-size:16px;font-weight:800;margin-bottom:6px;">고친 내용을 다음 글에 반영할까요?</div>';
+    var btn = function (id, tx, cls, flex) { return '<button class="btn ' + cls + '" id="' + id + '" style="flex:' + flex + ';justify-content:center;">' + tx + '</button>'; };
+    function run() {
+      box.innerHTML = head + '<div style="font-size:13px;color:var(--mu);padding:18px 0;">고친 부분을 확인하는 중입니다...</div>' +
+        '<div style="display:flex;">' + btn('blNo', '이번만', 'b-ghost', 1) + '</div>';
+      box.querySelector('#blNo').onclick = close;
+      analyze(o, pairs).then(function (items) {
+        if (gone) return;
+        if (o.mix) items = items.filter(function (x) { return x.type !== 'once'; });   // 어느 작업의 사실인지 알 수 없다
+        if (!items.length) { close(); toast('다음 글에 반영할 내용이 없습니다'); return; }
+        show(items);
+      }).catch(function (e) {
+        if (gone) return;
+        console.warn('[BlogLearn]', e && e.message);
+        box.innerHTML = head + '<div style="font-size:13px;color:var(--mu);padding:18px 0;line-height:1.6;">고친 부분을 확인하지 못했습니다. 글은 저장되었습니다.</div>' +
+          '<div style="display:flex;gap:8px;">' + btn('blRe', '다시 시도', 'b-blue', 2) + btn('blNo', '닫기', 'b-ghost', 1) + '</div>';
+        box.querySelector('#blRe').onclick = run;
+        box.querySelector('#blNo').onclick = close;
+      });
+    }
+    function show(items) {
+      var pfName = '';
+      try { pfName = (Profiles.get(o.pfId) || {}).name || ''; } catch (e) {}
+      var sub = { tone: '모든 업종의 네이버 블로그 글에 적용됩니다.',
+        fact: (pfName ? '「' + pfName + '」 업종의 ' : '') + '블로그·SNS 글에 적용됩니다.',
+        once: '이 작업의 추가 메모에 저장됩니다. 다른 작업의 글에는 적용되지 않습니다.' };
+      box.innerHTML = head + ['tone', 'fact', 'once'].map(function (ty) {
+        var g = items.map(function (x, i) {
+          if (x.type !== ty) return '';
+          var ex = (x.before || x.after) ? (x.before || '(없음)') + ' → ' + (x.after || '(지움)') : '';
+          return '<label style="display:flex;gap:8px;padding:7px 0;cursor:pointer;"><input type="checkbox" class="blChk" data-i="' + i + '" checked>' +
+            '<span style="flex:1;min-width:0;font-size:13px;line-height:1.5;">' + esc(x.rule) +
+            (ex ? '<span style="display:block;font-size:11px;color:var(--mu);">' + esc(ex) + '</span>' : '') + '</span></label>';
+        }).join('');
+        return g ? '<div style="margin-top:12px;"><div style="font-size:13px;font-weight:800;">' + TITLE[ty] + '</div>' +
+          '<div style="font-size:11px;color:var(--mu);margin-bottom:2px;">' + esc(sub[ty]) + '</div>' + g + '</div>' : '';
+      }).join('') +
+        '<div style="display:flex;gap:8px;margin-top:14px;">' + btn('blOk', '반영', 'b-blue', 2) + btn('blNo', '이번만', 'b-ghost', 1) + '</div>';
+      box.querySelector('#blNo').onclick = close;
+      box.querySelector('#blOk').onclick = function () {
+        var pick = [];
+        box.querySelectorAll('.blChk').forEach(function (c) { if (c.checked) pick.push(items[+c.getAttribute('data-i')]); });
+        close();
+        if (!pick.length) return;
+        B.apply(pick, o.pfId);
+        addMemo(pick.filter(function (x) { return x.type === 'once'; }));
+        toast('다음 글부터 반영합니다');
+      };
+    }
+    run();
+    return true;
+  };
+
+  /* ── 글을 만들 때 붙이는 규칙 ───────────────────────── */
+  B.blocks = function (chId) {
+    if (B.off() || !SNS[chId]) return [];
+    var line = function (r) { return '- ' + r.t + (r.a && r.b ? ' (예: ' + r.a + ' → ' + r.b + ')' : ''); };
+    var out = [], tone = chId === 'naver' ? B.list('tone') : [], fact = B.list('fact');
+    if (tone.length) out.push(['[내 말투 — 이 사용자가 글을 고쳐 가며 정한 규칙]',
+      '[문체], [쓰지 않는 표현], 기본 지침, 말투 참고 글과 어긋나면 **아래를 따르세요.**',
+      '개인정보 보호, 사진 배치 규칙, 없는 사실을 쓰지 않는 규칙은 그대로 지킵니다. 예문의 내용은 가져오지 않습니다.'].concat(tone.map(line)).join('\n'));
+    if (fact.length) out.push(['[작업 내용 규칙 — 이 사용자가 틀린 내용을 고쳐 가며 정한 규칙]',
+      '이 업체가 실제로 일하는 방식입니다. 관련된 내용을 쓸 때는 반드시 아래에 맞게 쓰고, 관련이 없으면 언급하지 않습니다.',
+      '이번 [작업 정보]나 메모에 다르게 적혀 있으면 그쪽이 맞습니다.'].concat(fact.map(line)).join('\n'));
+    return out;
+  };
+  /* 결과 화면 「확인할 표현」에서 뺄 것 — 사용자가 정한 말투를 틀렸다고 표시하지 않는다 */
+  B.allows = function (w) {
+    if (B.off()) return false;
+    var t = B.list('tone').map(function (r) { return r.t + ' ' + (r.b || ''); }).join(' ');
+    return w === '해요' ? /(해요|어요|아요|여요|워요|에요|예요)/.test(t) : t.indexOf(w) >= 0;
+  };
+
+  /* ── 학습한 내용 보기·고치기·지우기 (지침 편집 창에서 연다) ── */
+  B.count = function (pfId) { return B.list('tone').length + B.list('fact', pfId).length; };
+  B.openManager = function (pfId, z, onClose) {
+    var ov = ClaudeAI._overlay('<div id="bmBox"></div>', z), box = ov.querySelector('#bmBox');
+    pfId = pfId || curPf();
+    var data = { tone: B.list('tone'), fact: B.list('fact', pfId) }, off = B.off(), name = '';
+    try { name = (Profiles.get(pfId) || {}).name || ''; } catch (e) {}
+    var close = function () { if (ov.parentNode) ov.parentNode.removeChild(ov); if (onClose) onClose(); };
+    function paint() {
+      box.innerHTML = '<div style="font-size:16px;font-weight:800;margin-bottom:4px;">학습한 내용</div>' +
+        '<div style="font-size:11px;color:var(--mu);line-height:1.6;margin-bottom:6px;">글을 고치고 닫을 때 반영하기로 한 규칙입니다. 직접 쓴 지침과 다르면 직접 쓴 지침이 우선합니다.</div>' +
+        '<label style="display:flex;gap:8px;align-items:center;font-size:13px;padding:6px 0;"><input type="checkbox" id="bmOn"' + (off ? '' : ' checked') + '>고친 내용 학습 사용</label>' +
+        ['tone', 'fact'].map(function (ty) {
+          return '<div style="font-size:13px;font-weight:800;margin:10px 0 4px;">' + TITLE[ty] + ' <span style="font-weight:400;font-size:11px;color:var(--mu);">' +
+            (ty === 'tone' ? '모든 업종' : esc(name || '이 업종')) + ' · ' + data[ty].length + '/' + B.MAX + '</span></div>' +
+            (data[ty].map(function (r, i) {
+              return '<div style="display:flex;gap:6px;margin-bottom:6px;"><textarea class="cust-memo bmTx" data-t="' + ty + '" data-i="' + i + '" rows="2" maxlength="120" style="flex:1;min-width:0;font-size:12px;min-height:0;">' + esc(r.t) + '</textarea>' +
+                '<button class="btn b-ghost b-xs bmDel" data-t="' + ty + '" data-i="' + i + '">삭제</button></div>';
+            }).join('') || '<div style="font-size:12px;color:var(--mu);">저장된 규칙이 없습니다.</div>');
+        }).join('') +
+        '<div style="display:flex;gap:8px;margin-top:14px;"><button class="btn b-blue" id="bmSave" style="flex:2;justify-content:center;">저장</button>' +
+        '<button class="btn b-ghost" id="bmNo" style="flex:1;justify-content:center;">취소</button></div>';
+      box.querySelector('#bmOn').onchange = function () { off = !this.checked; };
+      box.querySelectorAll('.bmTx').forEach(function (t) {
+        t.oninput = function () {
+          var r = data[t.getAttribute('data-t')][+t.getAttribute('data-i')];
+          r.t = t.value; r.a = ''; r.b = '';      // 규칙을 고치면 옛 예문은 맞지 않는다
+        };
+      });
+      box.querySelectorAll('.bmDel').forEach(function (b) {
+        b.onclick = function () { data[b.getAttribute('data-t')].splice(+b.getAttribute('data-i'), 1); paint(); };
+      });
+      box.querySelector('#bmNo').onclick = close;
+      box.querySelector('#bmSave').onclick = function () {
+        ['tone', 'fact'].forEach(function (ty) {
+          B.save(ty, data[ty].filter(function (r) { r.t = r.t.trim(); return r.t; }), pfId);
+        });
+        try { if (off) localStorage.setItem(OFF_LS, '1'); else localStorage.removeItem(OFF_LS); } catch (e) {}
+        close(); toast('저장했습니다');
+      };
+    }
+    paint();
+  };
+
+  console.log('[BlogLearn] 로드됨');
+})();

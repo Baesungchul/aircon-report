@@ -1415,9 +1415,10 @@
   function styleCheck(text) {
     var t = String(text || '');
     var found = [];
-    CHECK_WORDS.forEach(function (w) { if (t.indexOf(w) >= 0) found.push(w); });
+    var okd = function (w) { return !!(window.BlogLearn && BlogLearn.allows(w)); };   // 내 말투로 정한 표현은 뺀다
+    CHECK_WORDS.forEach(function (w) { if (t.indexOf(w) >= 0 && !okd(w)) found.push(w); });
     /* 「해요」체 — 문장 끝의 '요.' '요!' 와 줄 끝의 '요' (단, '주세요'·'세요' 요청형은 뺀다) */
-    var yo = (t.match(/[가-힣](?<![세필])요(?=[.!?]|\s*\n|\s*$)/g) || []).length;
+    var yo = okd('해요') ? 0 : (t.match(/[가-힣](?<![세필])요(?=[.!?]|\s*\n|\s*$)/g) || []).length;
     var emo = (t.replace(/[\(（]\s*사진\s*:[^)）]*[\)）]/g, '').match(/\p{Extended_Pictographic}/gu) || []).length;
     return { words: found, yo: yo, emoji: emo };
   }
@@ -1446,6 +1447,18 @@
   /* ═══════════════════════════════════════════════════════════
      ★ 2026-12-23 작업 여러 건 → 글 1편 (사용자 요청, multi_post.js)
      ═══════════════════════════════════════════════════════════ */
+  /* ★ 2026-12-23 지침과 학습한 규칙의 순서 (blog_learn.js). 뒤에 오는 것이 이긴다.
+       직접 쓴 지침이 있으면  학습한 규칙 → 직접 쓴 지침
+       기본 지침이면          기본 지침 → 학습한 규칙
+       ☠️ 기본 지침에 「합니다」체가 적혀 있어, 이 순서를 바꾸면 고친 말투가 반영되지 않는다. */
+  function guideBlocks(chId, guide) {
+    var learned = window.BlogLearn ? BlogLearn.blocks(chId) : [];
+    if (!guide) return learned;
+    var ch = CHANNELS[chId] || {}, norm = function (x) { return String(x || '').replace(/\s+/g, ''); };
+    var written = hasChGuide(chId) && norm(guide) !== norm(indFill(ch.defGuide));
+    var g = [userGuideHead([EX_MARKER, EX_PRIVACY]) + '\n\n' + guide];
+    return written ? learned.concat(g) : g.concat(learned);
+  }
   async function resolveDataUrl(p) {
     var r = null;
     try { r = await Gallery.resolvePhoto(p); } catch (e) {}
@@ -1527,7 +1540,7 @@
     var sb = styleBlock(), rb = recentBlock();
     if (sb) sys.push(sb);
     if (rb) sys.push(rb);
-    if (guide) sys.push(userGuideHead([EX_MARKER, EX_PRIVACY]) + '\n\n' + guide);
+    sys = sys.concat(guideBlocks('naver', guide));
     /* 한 작업 기준으로 적어 둔 분량·소제목 지침이 이기면 작업별로 나뉘지 않는다 → 사용자 지침 뒤 */
     sys.push('[이번 글은 여러 작업을 묶는 글입니다 — 분량·소제목·순서는 이 구조를 따르고, 나머지는 위 사용자 지침을 따릅니다]\n' + mixStructGuide(works));
     var content = [];
@@ -1585,7 +1598,7 @@
     }
     /* ☠️ 사용자 지침은 **맨 마지막**이다. 앞에 붙는 규칙에 '최우선' 같은 말이 있으면
          뒤에 와도 밀린다 — 그래서 자리와 머리말을 같이 고쳤다(USER_GUIDE_HEAD 주석). */
-    if (guide) sys += '\n\n' + userGuideHead([EX_MARKER, EX_PRIVACY]) + '\n\n' + guide;
+    guideBlocks(chId, guide).forEach(function (g) { sys += '\n\n' + g; });
     if (struct && structPicked) {
       sys += '\n\n[이번 글은 사용자가 고른 구조로 씁니다 — 분량·소제목·순서는 이 구조를 따르고, 나머지는 위 사용자 지침을 따릅니다]\n' + structText;
     }
@@ -1703,6 +1716,8 @@
     document.body.appendChild(ov);
     return ov;
   }
+
+  ClaudeAI._overlay = overlayShell;
 
   // ── API 키 설정 다이얼로그 ──
   function openKeyDialog(cb) {
@@ -1880,6 +1895,10 @@
       if (saved) return '<span style="color:var(--ac);">● 저장된 지침을 쓰는 중</span>';
       return '<span style="color:var(--mu);">○ 아직 없음' + (ch.defGuide ? ' — 기본 지침을 쓰는 중' : '') + '</span>';
     }
+    /* ★ 2026-12-23 글을 고쳐 가며 학습한 말투·작업 내용 (blog_learn.js) */
+    var _learn = !!(window.BlogLearn && ['naver', 'daangn', 'insta', 'facebook'].indexOf(chId) >= 0);
+    var _learnPf = pfId || (pf && pf.id) || '';
+    function learnTx() { return '학습한 내용 (' + BlogLearn.count(_learnPf) + ')'; }
     var scopeTxt = shared
       ? '이 지침은 <b>모든 업종에 공통</b>으로 적용됩니다.'
       : (pf ? '이 지침은 <b>' + esc(pf.name || '업종') + '</b> 업종에만 적용됩니다.' : '');
@@ -1897,6 +1916,7 @@
         ' placeholder="' + esc(indFill(ch.guidePh, pf)) + '" style="width:100%;' +
         (_locked ? 'opacity:.75;' : '') + '">' + esc(getChGuide(chId, pfId)) + '</textarea>' +
       '<div id="aiGuideState" style="font-size:11px;font-weight:700;margin-top:7px;">' + stateHtml() + '</div>' +
+      (_learn ? '<button class="btn b-ghost b-xs" id="aiGuideLearn" style="margin-top:10px;">' + learnTx() + '</button>' : '') +
       '<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;">' +
         (_locked ? '' : '<button class="btn b-blue" id="aiGuideSave" style="flex:1;">저장</button>') +
         (!_locked && ch.defGuide ? '<button class="btn b-ghost" id="aiGuideDefault">기본 지침</button>' : '') +
@@ -1907,6 +1927,10 @@
     var close = function () { if (ov && ov.parentNode) ov.parentNode.removeChild(ov); };
     ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
     document.getElementById('aiGuideCancel').onclick = close;
+    var _lnBtn = document.getElementById('aiGuideLearn');
+    if (_lnBtn) _lnBtn.onclick = function () {
+      BlogLearn.openManager(_learnPf, (opts.z || 862) + 1, function () { _lnBtn.textContent = learnTx(); });
+    };
     var _defBtn = document.getElementById('aiGuideDefault');
     if (_defBtn) _defBtn.onclick = function () {
       if (!confirm('기본 지침으로 되돌릴까요? (현재 적힌 내용은 지워집니다)')) return;
@@ -2190,7 +2214,7 @@
         var r = applyFixes(cur, fixes);
         if (!r.done.length) { toast('고칠 부분을 찾지 못했습니다. 고칠 내용을 조금 더 구체적으로 적어 주세요', 'err'); return; }
         closeF();
-        confirmFix(cur, r, onApplied);
+        confirmFix(cur, r, function (t, done) { onApplied(t, done, ask); });
       } catch (e) {
         if (typeof hideOverlay === 'function') hideOverlay();
         toast('고치기 실패: ' + (e && e.message), 'err');
@@ -2219,7 +2243,7 @@
     cv.querySelector('#aiFixNo').onclick = closeC;
     cv.querySelector('#aiFixApply').onclick = function () {
       closeC();
-      onApplied(r.text);
+      onApplied(r.text, r.done);
       toast(r.done.length + '곳을 고쳤습니다', 'ok');
     };
   }
@@ -2227,6 +2251,7 @@
   /* mix: 여러 작업 글이면 그 사진 목록. 부르기 전에 MultiPost.begin(mix) 를 끝내 둘 것 */
   function showBlogResult(text, chId, postId, learnCtx, mix) {
     if (!mix && window.MultiPost) MultiPost.end();
+    if (learnCtx && learnCtx.blogAi) learnCtx.base = learnCtx.blogAi;   // 닫을 때 비교할 처음 글 (blog_learn.js)
     var ch = CHANNELS[chId] || CHANNELS.naver;
     var isQuote = (chId === 'quote');
     /* ★ 2026-08-08 개선
@@ -2273,7 +2298,7 @@
       '<div style="font-size:11px;color:var(--mu);margin-bottom:6px;">' + ch.copyHint +
         (isQuote ? '' : ' 닫으면 현재 작업에 자동 저장되어 <b>📂 저장된 글</b>에서 다시 열 수 있습니다.') +
         (isQuote && learnCtx ? ' 내용을 고쳐서 복사하면 다음 견적서에 그 방식이 반영됩니다. 🧠' : '') +
-        (chId === 'naver' && learnCtx && learnCtx.blogAi ? ' 고쳐 쓴 글의 말투는 다음 글에 반영됩니다.' : '') + '</div>' +
+        (learnCtx && learnCtx.base && window.BlogLearn && !BlogLearn.off() ? ' 글을 고치고 닫으면 고친 내용을 다음 글에 반영할 수 있습니다.' : '') + '</div>' +
       /* ★ 2026-12-12 생성 후 문체 검사 — 표시만 한다(글은 고치지 않는다) */
       (_chkLine ? '<div id="aiBlogChk" style="font-size:12px;color:#b45309;margin-bottom:6px;">' + esc(_chkLine) + '</div>' : '') +
       /* ⭐ 2026-09-07 (사용자 요청) — "찍고쓰다는 글 사이사이에 사진이 들어가는데
@@ -2328,10 +2353,15 @@
     if (_fixBtn) _fixBtn.onclick = function () {
       var ta = document.getElementById('aiBlogOut');
       if (!ta) return;
-      openPartialFix(ta, function (newText) {
+      openPartialFix(ta, function (newText, done, ask) {
         ta.value = newText;
         /* AI 가 고친 것은 사장님 말투가 아니다 — 말투 학습의 기준 글을 함께 옮긴다 */
         if (learnCtx && learnCtx.blogAi) learnCtx.blogAi = newText;
+        /* 기준 글에는 AI 가 고친 곳만 옮긴다 — 통째로 바꾸면 그 전에 손으로 고친 것을 못 찾는다 */
+        if (learnCtx && learnCtx.base) {
+          learnCtx.base = applyFixes(learnCtx.base, done || []).text;
+          (learnCtx.asks = learnCtx.asks || []).push(ask);
+        }
         if (learnCtx && learnCtx.aiText) learnCtx.aiText = newText;
         paintPreview();
       });
@@ -2361,6 +2391,7 @@
     var close = function () {
       maybeLearnQuote();
       maybeLearnBlog();
+      var _last = (document.getElementById('aiBlogOut') || {}).value || '';
       if (!isQuote) {
         try {
           var v = (document.getElementById('aiBlogOut') || {}).value || '';
@@ -2379,6 +2410,12 @@
       try { if (window.Preview && Preview.release) Preview.release(); } catch (e) {}
       if (mix && window.MultiPost) MultiPost.end();
       if (ov && ov.parentNode) ov.parentNode.removeChild(ov);
+      /* ★ 2026-12-23 고친 말투·내용을 다음 글에 반영할지 묻는다 */
+      try {
+        if (learnCtx && learnCtx.base && _last.trim() && window.BlogLearn) {
+          BlogLearn.offer({ base: learnCtx.base, text: _last, chId: chId, asks: learnCtx.asks, mix: !!mix });
+        }
+      } catch (e) { console.warn('[BlogLearn]', e && e.message); }
     };
     document.getElementById('aiBlogClose').onclick = close;
     ov.addEventListener('click', function (e) { if (e.target === ov) close(); });   // 바깥 탭해서 닫아도 저장되게
@@ -2414,6 +2451,7 @@
       document.getElementById('aiBlogOut').value = plain;
       if (learnCtx) learnCtx.aiText = plain;  // 서식 제거는 사용자 교정이 아님
       if (learnCtx && learnCtx.blogAi) learnCtx.blogAi = plain;
+      if (learnCtx && learnCtx.base) learnCtx.base = stripMarkdown(learnCtx.base);
       doCopy(plain);
     };
   }
@@ -2837,7 +2875,7 @@
           if (typeof hideOverlay === 'function') hideOverlay();
           if (miss) toast('사진 ' + miss + '장을 찾지 못했습니다', 'err');
         }
-        showBlogResult(px.text, px.ch, px.id, null, px.mix);
+        showBlogResult(px.text, px.ch, px.id, { blogAi: px.text }, px.mix);
       };
     });
   }

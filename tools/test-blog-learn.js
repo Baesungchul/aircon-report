@@ -1,0 +1,54 @@
+/* tools/test-blog-learn.js — 고친 글에서 말투·내용을 배우는 기능 (www/js/blog_learn.js) */
+'use strict';
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const rd = (f) => fs.readFileSync(path.join(__dirname, '..', 'www', 'js', f), 'utf8');
+let bad = 0, ok = 0;
+function chk(n, f) { try { f(); ok++; console.log('  ✅ ' + n); } catch (e) { bad++; console.log('  ❌ ' + n + ' — ' + e.message); } }
+const must = (c, m) => { if (!c) throw new Error(m || '조건 불일치'); };
+const store = {};
+let pf = 'pf_1';
+const ctx = { console: { log() {}, warn() {} }, localStorage: { getItem: (k) => k in store ? store[k] : null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
+  Profiles: { forCurrentWork: () => ({ id: pf }), key: (b, p) => p === 'pf_1' ? b : b + '__' + p } };
+ctx.window = ctx; vm.createContext(ctx); vm.runInContext(rd('blog_learn.js'), ctx);
+const B = ctx.BlogLearn;
+const T = '추천 제목\n1. 제목 하나\n2. 제목 둘\n3. 제목 셋\n\n';
+const it = (type, rule, replaces) => ({ type, rule, before: '', after: '', replaces: replaces || '' });
+
+console.log('\n[고친 글 학습]');
+chk('추천 제목 정리·사진 표시·해시태그·띄어쓰기는 수정으로 보지 않는다', () => {
+  const a = T + '## 분해\n\n에어컨을 세척했습니다. 확인했습니다.\n\n(사진: 🔴 작업 전 1)\n\n#평택에어컨 #청소';
+  const b = '제목 둘\n\n분해\n에어컨을  세척했습니다.\n확인했습니다.\n#평택에어컨';
+  must(B.diff(a, b).length === 0, JSON.stringify(B.diff(a, b)));
+});
+chk('짧게 고친 문장도 찾는다', () => {
+  const d = B.diff(T + '세척했습니다. 문의 주세요.', '세척했어요. 문의 주세요.');
+  must(d.length === 1 && d[0].a === '세척했습니다.' && d[0].b === '세척했어요.', JSON.stringify(d));
+});
+chk('개인정보가 든 규칙은 버린다', () => {
+  const r = B.parse(JSON.stringify([it('fact', '101동 202호는 벽걸이입니다'), it('fact', '연락처는 010-1234-5678입니다'), it('fact', '고압 세척기를 씁니다')]), 'naver');
+  must(r.length === 1);
+});
+chk('말투는 네이버 글에서만 배운다', () => must(B.parse(JSON.stringify([it('tone', 'x'), it('fact', 'y')]), 'insta').length === 1));
+chk('이 작업에만 해당하는 사실은 규칙으로 저장하지 않는다', () => {
+  B.apply([it('once', '벽걸이 2대입니다')], 'pf_1'); must(B.count('pf_1') === 0);
+});
+chk('말투는 업종 공통, 내용은 업종별', () => {
+  B.apply([it('tone', '문장 끝을 「~했어요」로 씁니다'), it('fact', '약품을 쓰지 않습니다')], 'pf_1');
+  must(B.blocks('naver').length === 2); must(B.blocks('daangn').length === 1);
+  pf = 'pf_2'; must(B.blocks('naver').length === 1 && /내 말투/.test(B.blocks('naver')[0])); pf = 'pf_1';
+});
+chk('어긋나는 옛 규칙은 새 규칙으로 바뀌고 10개를 넘지 않는다', () => {
+  B.apply([it('tone', '문장 끝을 「~합니다」로 씁니다', 'T1')], 'pf_1');
+  must(B.list('tone').length === 1 && /합니다/.test(B.list('tone')[0].t));
+  for (let i = 0; i < 15; i++) B.apply([it('fact', '규칙 ' + i)], 'pf_1');
+  must(B.list('fact').length === 10);
+});
+chk('정한 말투는 「확인할 표현」에서 빠진다', () => {
+  must(!B.allows('해요')); B.apply([it('tone', '「~했어요」로 씁니다')], 'pf_1'); must(B.allows('해요'));
+});
+chk('끄면 배우지도 적용하지도 않는다', () => { store.ai_blog_learn_off = '1'; must(B.blocks('naver').length === 0 && B.offer({ chId: 'naver', base: 'a', text: 'b' }) === false); });
+chk('두 가지 글 작성 경로가 모두 학습한 규칙을 쓴다', () => {
+  const ai = rd('ai.js'); must((ai.match(/guideBlocks\(/g) || []).length === 3);
+});
+console.log((bad ? '❌ 실패 ' + bad : '✅ 통과') + ' / ' + ok + '건');
+process.exit(bad ? 1 : 0);

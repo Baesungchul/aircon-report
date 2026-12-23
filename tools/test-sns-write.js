@@ -48,7 +48,7 @@ const boom = () => { throw new Error('서버 오류'); };
     go(); const r = await p; must(saved.length === 4 && r.insta.pid === 'id_insta');
   });
   await chk('다시 만들기는 1회만 차감하고, 실패하면 보던 글을 둔다', async () => {
-    const c2 = Object.assign(ctx, { CHANNELS: { insta: { label: '인스타그램' } }, showOverlay() {}, hideOverlay() {}, startBusyProgress: () => () => {}, toast() {}, styleCheck: () => null, nextAutoStruct: () => ({ id: 'compare' }) });
+    const c2 = Object.assign(ctx, { CHANNELS: { insta: { label: '인스타그램' } }, openSteps: () => ({ set() {}, close() {} }), toast() {}, styleCheck: () => null, nextAutoStruct: () => ({ id: 'compare' }) });
     vm.runInContext(cut('  function takeResult(', '  function showFailTab('), c2);
     const tabs = { cur: 0, job: { st: { id: 'steps' }, paid: { sns: 1 } }, items: [{ ch: 'insta', text: '앞 글', pid: 'p1', done: true, ctx: { base: '앞 글' } }] };
     paid = 0; sns = boom; must(await c2.redoTab(tabs) === false && tabs.items[0].text === '앞 글' && tabs.items[0].done && paid === 0);
@@ -66,6 +66,11 @@ const boom = () => { throw new Error('서버 오류'); };
     let r = await ctx.runSnsJob({ paid: {} }, ['daangn', 'insta']); must(r.insta.text && n === 2 && paid === 1, n + '/' + paid);
     n = 0; sns = () => { n++; throw ctx.failAgain('끊김', 1); }; r = await ctx.runSnsJob({ paid: {} }, ['insta']); must(r.insta.err === '끊김' && n === 2, n);
     n = 0; sns = () => { n++; throw new Error('잘못된 요청'); }; await ctx.runSnsJob({ paid: {} }, ['insta']); must(n === 1, n);
+  });
+  await chk('진행 상태를 플랫폼별로 실제 결과대로 알린다', async () => {
+    const log = []; let n = 0; blog = () => '블로그'; sns = () => { if (++n === 1) throw ctx.failAgain('끊김', 1); return { texts: { daangn: 'x' } }; };
+    await ctx.runSnsJob({ paid: {}, on: (k, s) => log.push(k + ':' + s) }, ['naver', 'daangn', 'insta']);
+    must(log.join() === 'naver:run,daangn:run,insta:run,naver:done,daangn:again,insta:again,daangn:done,insta:fail' || log.join() === 'naver:run,daangn:run,insta:run,daangn:again,insta:again,naver:done,daangn:done,insta:fail', log.join());
   });
   await chk('업종 확인: 분명히 다르다고 답할 때만 막는다', () => {
     vm.runInContext(cut('  function parseInd(', '  /* 돌려주는 값: null = 맞음'), ctx);

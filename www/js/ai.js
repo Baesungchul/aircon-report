@@ -336,11 +336,12 @@
   /* ★ 2026-12-24 일시적인 실패는 스스로 한 번 더 한다 (사용자 신고: 네이버만 되고 나머지 3개가 실패, 다시 만들기로는 성공)
        e.again = 다시 해 볼 만한 실패까지 기다릴 시간(ms). 없으면 다시 하지 않는다. */
   function failAgain(msg, ms) { var e = new Error(msg); e.again = ms; return e; }
-  async function withRetry(fn) {
+  async function withRetry(fn, onAgain) {
     try { return await fn(); }
     catch (e) {
       if (!e || !e.again) throw e;
       console.warn('[AI] 다시 시도', e.message);
+      if (onAgain) onAgain();
       await new Promise(function (r) { setTimeout(r, e.again); });
       return fn();
     }
@@ -1747,8 +1748,9 @@
   /* 돌려주는 값: null = 맞음, { seen, work } = 다름 */
   async function checkIndustry(job) {
     var ind = indTokens().ind, n = job.works ? job.works.length : 1;
-    if (/^(현장|기본|기타)$/.test(ind.trim())) return null;   // 업종을 정하지 않은 작업
+    if (/^(현장|기본|기타)$/.test(ind.trim())) { job.chk = 'skip'; return null; }   // 업종을 정하지 않은 작업
     var k = indKey(job), content = [], timer = 0;
+    job.chk = 'done';
     if (_indOk[k]) return null;
     try {
       if (job.works) {
@@ -1772,7 +1774,7 @@
       ].join('\n'), messages: [{ role: 'user', content: content }] })]), n);
       if (!bad) _indOk[k] = 1;
       return bad;
-    } catch (e) { console.warn('[업종 확인] 건너뜀', e && e.message); return null; }
+    } catch (e) { job.chk = 'skip'; console.warn('[업종 확인] 건너뜀', e && e.message); return null; }
     finally { clearTimeout(timer); }
   }
   /* 알림. onGo = 「그대로 작성」 (AI 판단이 틀렸을 때) */
@@ -1803,10 +1805,44 @@
     if (chs.length === 1 && parts.length === 1 && parts[0].trim()) t[chs[0]] = parts[0].trim();
     return t;
   }
+  /* ★ 2026-12-24 대기 창에 플랫폼별 진행 상태를 보여 준다 (사용자 요청)
+       실제 요청의 상태만 적는다 — 당근·인스타·페이스북은 요청 1개라 함께 완료된다. */
+  var STEP_TX = { wait: '대기 중', run: '생성 중', check: '확인 중', again: '다시 시도 중', done: '완료', skip: '건너뜀', fail: '실패' };
+  function openSteps(title, chs, withCheck) {
+    showOverlay(title);
+    var stop = startBusyProgress([' ']), box = document.createElement('div'), row = {};
+    box.id = 'ovSteps';
+    box.style.cssText = 'margin-top:10px;font-size:13px;line-height:2;';
+    (withCheck ? ['check'] : []).concat(chs).forEach(function (k) {
+      var d = document.createElement('div');
+      d.style.cssText = 'display:flex;justify-content:space-between;gap:12px;';
+      d.innerHTML = '<span></span><span></span>';
+      d.firstChild.textContent = k === 'check' ? '업종 확인' : CHANNELS[k].label;
+      row[k] = d.lastChild;
+      box.appendChild(d);
+    });
+    var old = document.getElementById('ovSteps');
+    if (old) old.remove();
+    document.getElementById('progLb').insertAdjacentElement('afterend', box);
+    var me = {
+      set: function (k, st) {
+        if (!row[k]) return;
+        row[k].textContent = STEP_TX[st];
+        row[k].style.color = st === 'done' ? 'var(--ac,#0f766e)' : st === 'fail' ? '#b91c1c' : 'var(--mu)';
+        row[k].style.fontWeight = st === 'wait' || st === 'skip' ? '500' : '800';
+      },
+      close: function () { stop(); box.remove(); hideOverlay(); }
+    };
+    if (withCheck) me.set('check', 'check');
+    chs.forEach(function (k) { me.set(k, withCheck ? 'wait' : 'run'); });
+    return me;
+  }
   /* 고른 플랫폼 글을 동시에 만든다. 한쪽이 실패해도 나머지는 남긴다.
      돌려주는 값: { ch: { text, mix, cut } | { err } }. 횟수는 묶음마다 처음 성공했을 때 한 번만 센다. */
   async function runSnsJob(job, chs) {
     var res = {}, sns = chs.filter(function (k) { return k !== 'naver'; }), run = [];
+    var show = function (ks, st) { if (job.on) ks.forEach(function (k) { job.on(k, st || (res[k].err ? 'fail' : 'done')); }); };
+    show(chs, 'run');
     var pay = function (g) {
       if (job.paid[g]) return;
       job.paid[g] = 1;
@@ -1817,20 +1853,21 @@
     if (job.works && !job.items) job.items = await collectMixImages(job.works);
     if (chs.indexOf('naver') >= 0) run.push((async function () {
       try {
-        if (job.works) res.naver = await withRetry(function () { return generateMixPost(job.works, job.memo, job.st.id, job.items); });
+        if (job.works) res.naver = await withRetry(function () { return generateMixPost(job.works, job.memo, job.st.id, job.items); }, function () { show(['naver'], 'again'); });
         else {
           var o = { st: job.st, picked: job.picked, checks: job.checks };
-          res.naver = { text: await withRetry(function () { return generatePost('naver', job.memo, o); }), cut: o.cut };
+          res.naver = { text: await withRetry(function () { return generatePost('naver', job.memo, o); }, function () { show(['naver'], 'again'); }), cut: o.cut };
         }
         if (!String(res.naver.text || '').trim()) throw new Error('빈 응답을 받았습니다');
         pay('naver');
         keep('naver');
       } catch (e) { res.naver = { err: (e && e.message) || '알 수 없는 오류' }; }
+      show(['naver']);
     })());
     if (sns.length) run.push((async function () {
       try {
-        var ask = function () { return generateSnsPosts(sns, job); }, r = await withRetry(ask);
-        if (!Object.keys(r.texts).length) r = await withRetry(ask);      // 글 대신 다른 말을 보냈다 — 한 번 더
+        var ask = function () { return generateSnsPosts(sns, job); }, again = function () { show(sns, 'again'); }, r = await withRetry(ask, again);
+        if (!Object.keys(r.texts).length) { again(); r = await withRetry(ask); }      // 글 대신 다른 말을 보냈다 — 한 번 더
         var mix = job.works ? MultiPost.toMix(job.works, job.items) : null;
         sns.forEach(function (k, i) {
           res[k] = r.texts[k] ? { text: r.texts[k], mix: mix, cut: r.cut && i === sns.length - 1 } : { err: r.cut ? '글이 길어 끝까지 작성되지 않았습니다' : r.raw && !Object.keys(r.texts).length ? 'AI가 글 대신 다른 답을 보냈습니다: 「' + r.raw.slice(0, 120) + '」' : '이 글이 응답에 없습니다' };
@@ -1838,6 +1875,7 @@
         if (Object.keys(r.texts).length) pay('sns');
         sns.forEach(keep);
       } catch (e) { sns.forEach(function (k) { res[k] = { err: (e && e.message) || '알 수 없는 오류' }; }); }
+      show(sns);
     })());
     await Promise.all(run);
     return res;
@@ -2611,14 +2649,14 @@
   /* 이 글만 새로 만든다 (2026-12-24 사용자 요청). 성공했을 때만 1회 차감하고, 지금 글은 저장된 글에 남는다.
      실패하면 false — 보던 글을 그대로 둔다. */
   async function redoTab(tabs) {
-    var it = tabs.items[tabs.cur], j = tabs.job, job = Object.assign({}, j, { paid: {}, prev: it.text });
+    var it = tabs.items[tabs.cur], j = tabs.job, job = Object.assign({}, j, { paid: {}, prev: it.text }), r;
     /* 자동이면 다음 구조로 — 같은 구조로 다시 쓰면 비슷한 글이 나온다. 재료가 적어 고른 짧은 기록형은 유지 */
     if (!j.picked && j.works) job.st = mixStructOf('auto', j.works.every(function (w) { return w.date === j.works[0].date; }));
     else if (!j.picked && j.st.id !== 'short') job.st = nextAutoStruct();
-    showOverlay(CHANNELS[it.ch].label + ' 글을 다시 만드는 중...');
-    var stop = startBusyProgress(['글을 다시 작성하는 중입니다...', '문장 다듬는 중...', '거의 다 됐습니다...']), r;
+    var steps = openSteps('글을 다시 만드는 중입니다', [it.ch]);
+    job.on = steps.set;
     try { r = (await runSnsJob(job, [it.ch]))[it.ch]; } catch (e) { r = { err: (e && e.message) || '알 수 없는 오류' }; }
-    stop(); hideOverlay();
+    steps.close();
     if (r.err) { toast('다시 만들지 못했습니다: ' + r.err, 'err'); return false; }
     (tabs.old = tabs.old || []).push(learnPart(it));
     takeResult(it, r);
@@ -2640,12 +2678,12 @@
       /* 같은 요청으로 묶인 실패 글을 함께 다시 만든다. 이미 센 묶음은 다시 세지 않는다 */
       var g = it.ch === 'naver', again = tabs.items.filter(function (x) { return x.err && (x.ch === 'naver') === g; });
       if (!tabs.job.paid[g ? 'naver' : 'sns'] && window.Subs && !Subs.gateAI('blog', 'aiTabRetry')) return;
-      showOverlay('글을 다시 만드는 중...');
-      var stop = startBusyProgress(['글을 다시 작성하는 중입니다...', '문장 다듬는 중...', '거의 다 됐습니다...']);
+      var steps = openSteps('글을 다시 만드는 중입니다', again.map(function (x) { return x.ch; }));
+      tabs.job.on = steps.set;
       var res = {};
       try { res = await runSnsJob(tabs.job, again.map(function (x) { return x.ch; })); }
       catch (e) { again.forEach(function (x) { res[x.ch] = { err: (e && e.message) || '알 수 없는 오류' }; }); }
-      stop(); hideOverlay();
+      steps.close();
       again.forEach(function (x) { takeResult(x, res[x.ch]); });
       gone();
       openTab(tabs, tabs.cur);
@@ -3110,18 +3148,14 @@
       // ★ 참고메모 기억: 다음 글작성에서 자동으로 다시 채워짐
       /* 여러 작업 글의 메모는 글 전체에 대한 것이라 열린 작업에 남기지 않는다 */
       if (!many) try { workPostMemo = memo; if (typeof sessionAutoSave === 'function') sessionAutoSave(); } catch (e) {}
-      var name = picks.length > 1 ? '글 ' + picks.length + '개' : CHANNELS[picks[0]].label + ' 글';
-      if (typeof showOverlay === 'function') showOverlay(name + ' 생성 중...');
-      var _stopBusy1 = (typeof startBusyProgress === 'function') ? startBusyProgress([
-        '작업 사진·메모 확인하는 중...', '플랫폼에 맞춰 글 구상하는 중...', '문장 다듬는 중...', '거의 다 됐습니다...'
-      ]) : null;
-      var job = { memo: memo, checks: many ? '' : quickChecksText(), paid: {} }, chs = picks.slice(), res = null, bad = null;
+      var steps = openSteps('글을 만드는 중입니다', picks, true);
+      var job = { on: steps.set, memo: memo, checks: many ? '' : quickChecksText(), paid: {} }, chs = picks.slice(), res = null, bad = null;
       try {
         if (many) job.works = await MultiPost.loadWorks(sel);
         bad = await checkIndustry(job);
+        steps.set('check', job.chk);
         if (bad) {
-          if (_stopBusy1) _stopBusy1();
-          if (typeof hideOverlay === 'function') hideOverlay();
+          steps.close();
           showIndWarn(bad, job, function () { var b = document.getElementById('aiBlogGo'); if (b) b.click(); });
           return;
         }
@@ -3138,8 +3172,7 @@
         }
         res = await runSnsJob(job, chs);
       } catch (e) { res = null; toast('생성 실패: ' + (e && e.message), 'err'); }
-      if (_stopBusy1) _stopBusy1();
-      if (typeof hideOverlay === 'function') hideOverlay();
+      steps.close();
       if (!res) return;
       /* 모두 실패하면 입력한 내용을 잃지 않게 창을 그대로 둔다 */
       if (chs.every(function (k) { return res[k].err; })) { toast('생성 실패: ' + res[chs[0]].err, 'err'); return; }

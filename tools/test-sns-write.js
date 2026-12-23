@@ -47,6 +47,13 @@ const boom = () => { throw new Error('서버 오류'); };
     const p = ctx.runSnsJob({ paid: {} }, ALL); await new Promise(r => setTimeout(r, 10)); must(saved.join() === 'naver', saved.join());
     go(); const r = await p; must(saved.length === 4 && r.insta.pid === 'id_insta');
   });
+  await chk('다시 만들기는 1회만 차감하고, 실패하면 보던 글을 둔다', async () => {
+    const c2 = Object.assign(ctx, { CHANNELS: { insta: { label: '인스타그램' } }, showOverlay() {}, hideOverlay() {}, startBusyProgress: () => () => {}, toast() {}, styleCheck: () => null, nextAutoStruct: () => ({ id: 'compare' }) });
+    vm.runInContext(cut('  function takeResult(', '  function showFailTab('), c2);
+    const tabs = { cur: 0, job: { st: { id: 'steps' }, paid: { sns: 1 } }, items: [{ ch: 'insta', text: '앞 글', pid: 'p1', done: true, ctx: { base: '앞 글' } }] };
+    paid = 0; sns = boom; must(await c2.redoTab(tabs) === false && tabs.items[0].text === '앞 글' && tabs.items[0].done && paid === 0);
+    sns = full; must(await c2.redoTab(tabs) && tabs.items[0].text === 'insta 글' && !tabs.items[0].done && paid === 1 && tabs.job.st.id === 'steps' && tabs.old.length === 1, paid);
+  });
   await chk('작업 파일에는 글을 차례대로 쓴다', () => must(/_postsQ\.then\(function \(\) \{ return writePostsToFolder/.test(src)));
   await chk('빈 블로그 글은 실패로 보고 차감하지 않는다', async () => {
     paid = 0; blog = () => ' '; const r = await ctx.runSnsJob({ paid: {} }, ['naver']); must(r.naver.err && paid === 0);

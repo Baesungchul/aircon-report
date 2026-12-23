@@ -56,6 +56,10 @@ chk('지침은 어긋나는 줄만 바뀌고 나머지는 글자 그대로다', 
   must(o === '- 「해요」체로 작성\n- 벽걸이 80,000원\n- 연락처 010-1111-2222', o);
   must(B.patchGuide('- 가\n- 나', [{ find: '나', replace: '- 다' }]) === '- 가\n- 다');
 });
+chk('「지침 유지」를 고른 줄은 다시 묻지 않는다', () => {
+  const g = { ch: 'naver', pf: 'pf_1' }; B.keep(g, '- 「합니다」체로 작성');
+  must(B.kept(g, '「합니다」체') && !B.kept(g, '벽걸이 80,000원') && !B.kept({ ch: 'insta', pf: 'pf_1' }, '「합니다」체'));
+});
 chk('끄면 배우지도 적용하지도 않는다', () => { store.ai_blog_learn_off = '1'; must(B.blocks('naver').length === 0 && B.offer({ chId: 'naver', base: 'a', text: 'b' }) === false); });
 chk('두 가지 글 작성 경로가 모두 학습한 규칙을 쓴다', () => {
   const ai = rd('ai.js'); must((ai.match(/guideBlocks\(/g) || []).length === 3);

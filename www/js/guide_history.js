@@ -49,7 +49,7 @@
   }
 
   /* 학습한 규칙(blog_learn.js)도 이 화면을 쓴다: word '규칙', fmt(저장값) → 보여 줄 글자
-     o: { key, title, def(기본 지침 글자), now(지금 지침), z, onRestore(text, 저장값, 다음 기록) } */
+     o: { key, title, def(기본 지침 글자), now(지금 지침), z, onRestore(text, 저장값, 다음 기록, 그 뒤 기록들) } */
   H.open = function (o) {
     var ov = ClaudeAI._overlay('<div id="ghBox"></div>', o.z), box = ov.querySelector('#ghBox');
     var rows = H.list(o.key), show = -1;
@@ -83,9 +83,8 @@
       var go = box.querySelector('.ghGo');
       if (go) go.onclick = function () {
         var gi = +go.getAttribute('data-i'), r = rows[gi];
-        if (!confirm(when(r.at) + ' ' + W + '으로 되돌릴까요? 현재 ' + W + '은 수정 기록에 남습니다.')) return;
         close();
-        o.onRestore(text(r), r.v, rows[gi + 1]);
+        o.onRestore(text(r), r.v, rows[gi + 1], rows.slice(gi + 1));   // 기록이 남아 다시 되돌릴 수 있으므로 확인 창을 띄우지 않는다
       };
     }
     paint();

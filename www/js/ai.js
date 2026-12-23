@@ -1534,7 +1534,6 @@
       });
       if (f && f.workTarget) L.push('시설 작업대상: ' + f.workTarget);
       if (f && f.memo) L.push('시설 메모: ' + f.memo);
-      if (w.memo) L.push('이 작업에서 강조할 점: ' + w.memo);
       L.push('');
     });
     return L.join('\n').trim();
@@ -1971,8 +1970,10 @@
       GuideHistory.open({
         key: _histKey, z: (opts.z || 862) + 1, def: indFill(ch.defGuide || '', pf), now: getChGuide(chId, pfId),
         title: ch.label + (pf && pf.name ? ' · ' + pf.name : ''),
-        onRestore: function (t) {
+        onRestore: function (t, v, next, later) {
           ClaudeAI.updateGuide(chId, shared ? '' : _learnPf, t, 'restore');
+          if (_learn) BlogLearn.dropRulesAt(later.filter(function (x) { return x.w === 'learn'; }).map(function (x) { return x.at; }), _learnPf);
+          if (_lnBtn) _lnBtn.textContent = learnTx();
           document.getElementById('aiGuide').value = t;
           document.getElementById('aiGuideState').innerHTML = stateHtml();
           toast('지침을 되돌렸습니다', 'ok');
@@ -2351,7 +2352,7 @@
       '<div style="font-size:11px;color:var(--mu);margin-bottom:6px;">' + ch.copyHint +
         (isQuote ? '' : ' 닫으면 현재 작업에 자동 저장되어 <b>📂 저장된 글</b>에서 다시 열 수 있습니다.') +
         (isQuote && learnCtx ? ' 내용을 고쳐서 복사하면 다음 견적서에 그 방식이 반영됩니다. 🧠' : '') +
-        (learnCtx && learnCtx.base && window.BlogLearn && !BlogLearn.off() ? ' 글을 고치고 닫으면 고친 내용을 다음 글에 반영할 수 있습니다.' : '') + '</div>' +
+        (learnCtx && learnCtx.base && window.BlogLearn && !BlogLearn.off() ? ' 글을 고치면 다음 글에 자동으로 반영됩니다.' : '') + '</div>' +
       /* ★ 2026-12-12 생성 후 문체 검사 — 표시만 한다(글은 고치지 않는다) */
       (_chkLine ? '<div id="aiBlogChk" style="font-size:12px;color:#b45309;margin-bottom:6px;">' + esc(_chkLine) + '</div>' : '') +
       /* ⭐ 2026-09-07 (사용자 요청) — "찍고쓰다는 글 사이사이에 사진이 들어가는데
@@ -2499,10 +2500,10 @@
   }
 
   /* ── 글에 넣을 작업 고르기 (2026-12-23) ──
-     2건 이상이면 한 작업용 칸(글 구조·현장 체크)을 숨기고 작업별 메모 칸을 보여준다.
-     돌려주는 함수를 부르면 [{folder, apt, memo}] — 첫 줄은 항상 열린 작업(folder:''). */
+     2건 이상이면 한 작업용 칸(글 구조·현장 체크)을 숨긴다. 메모는 아래 「추가 메모」 하나만 쓴다.
+     돌려주는 함수를 부르면 [{folder, apt}] — 첫 줄은 항상 열린 작업(folder:''). */
   function mountMixPicker(box, oneOnly, apt) {
-    var rows = [{ folder: '', apt: apt, on: true, memo: '', photos: photoInventory().total }];
+    var rows = [{ folder: '', apt: apt, on: true, photos: photoInventory().total }];
     var base = (document.getElementById('workDate') || {}).value || today();
     var note = '', loading = false, adding = false, seen = {};
     function sel() { return rows.filter(function (r) { return r.on; }); }
@@ -2519,7 +2520,6 @@
               '<input type="checkbox" class="mixChk" data-i="' + i + '"' + (r.on ? ' checked' : '') + (i ? '' : ' disabled') + '>' +
               '<span style="flex:1;min-width:0;"><span style="display:block;font-size:13px;font-weight:700;">' + esc(r.apt || '(작업명 미입력)') + '</span>' +
               '<span style="display:block;font-size:11px;color:var(--mu);">' + esc(sub) + '</span></span></label>' +
-            (many && r.on ? '<input type="text" class="mixMemo cust-memo" data-i="' + i + '" maxlength="100" placeholder="이 작업에서 강조할 점 (선택)" value="' + esc(r.memo) + '" style="width:100%;margin-top:6px;padding:7px 9px;font-size:12px;box-sizing:border-box;min-height:0;">' : '') +
           '</div>';
         }).join('') + '</div>' +
         (loading ? '<div style="font-size:11px;color:var(--mu);margin-bottom:6px;">작업 목록을 불러오는 중...</div>' : '') +
@@ -2537,9 +2537,6 @@
           rows[+c.getAttribute('data-i')].on = c.checked;
           paint();
         };
-      });
-      box.querySelectorAll('.mixMemo').forEach(function (t) {
-        t.oninput = function () { rows[+t.getAttribute('data-i')].memo = t.value; };
       });
       var add = box.querySelector('#mixAdd'), dt = box.querySelector('#mixDate');
       if (add) add.onclick = function () { adding = true; paint(); };

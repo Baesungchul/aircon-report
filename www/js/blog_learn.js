@@ -8,8 +8,9 @@
      · tone 말투        → 업종 공통으로 저장. 네이버 블로그 글에 적용
      · fact 작업 내용   → 업종별로 저장. 네이버·당근·인스타·페이스북 글에 적용
      · once 이 작업의 사실 → 규칙으로 저장하지 않는다. 이 작업의 「추가 메모」에 넣는다
-   사용자가 확인하고 고른 것만 저장한다.
-   직접 쓴 지침과 어긋나면 지침도 수정할지 묻는다(지침이 이기므로, 안 고치면 규칙이 효과가 없다).
+   ⭐ 묻지 않고 자동으로 반영한다(2026-12-23 사용자: "선택이 너무 많아지면 불편할 수 있어").
+      잘못 배운 것은 「학습한 내용」의 수정 기록에서 되돌린다. 확인 창을 다시 늘리지 말 것.
+   직접 쓴 지침과 어긋날 때만 지침도 수정할지 묻는다(지침이 이기므로, 안 고치면 규칙이 효과가 없다).
    ⚠️ 지침은 AI 가 짚은 줄만 바꾼다. 지침 전체를 AI 가 다시 쓰게 하지 말 것 — 가격표·연락처가 들어 있다.
 
    ☠️ once 를 규칙으로 저장하지 말 것 — 한 현장의 기기·숫자가 다른 고객 글에 나온다.
@@ -20,7 +21,7 @@
   var B = window.BlogLearn = { MAX: 10 };
   var TONE_LS = 'ai_blog_tone_rules', FACT_LS = 'ai_blog_fact_rules', OFF_LS = 'ai_blog_learn_off';
   var SNS = { naver: 1, daangn: 1, insta: 1, facebook: 1 };
-  var TITLE = { tone: '말투', fact: '작업 내용', once: '이 작업에만 해당하는 내용' };
+  var TITLE = { tone: '말투', fact: '작업 내용', once: '이 작업' };
 
   function esc(s) { return String(s || '').replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function toast(m, t) { if (typeof showToast === 'function') showToast(m, t || 'ok'); }
@@ -49,13 +50,28 @@
   /* 말투를 되돌리면, 그 뒤에 말투 예시로 저장한 글도 뺀다.
      ☠️ 예시 글이 남으면 규칙을 되돌려도 고친 말투가 계속 나온다. */
   B.dropSamplesSince = function (t) {
-    var base = 'ai_blog_style_samples', ks = [base];
-    try { ks = ks.concat(Profiles.allKeysFor(base)); } catch (e) {}
-    ks.forEach(function (k) {
-      try {
-        var a = JSON.parse(localStorage.getItem(k) || '[]'), b = a.filter(function (x) { return x && (x.at || 0) < t; });
-        if (b.length !== a.length) localStorage.setItem(k, JSON.stringify(b));
-      } catch (e) {}
+    sampleKeys().forEach(function (k) { keepSamples(k, function (x) { return (x.at || 0) < t; }); });
+  };
+  function sampleKeys() {
+    var base = 'ai_blog_style_samples';
+    try { return [base].concat(Profiles.allKeysFor(base)); } catch (e) { return [base]; }
+  }
+  function keepSamples(k, ok) {
+    try {
+      var a = JSON.parse(localStorage.getItem(k) || '[]'), b = a.filter(function (x) { return x && ok(x); });
+      if (b.length !== a.length) localStorage.setItem(k, JSON.stringify(b));
+    } catch (e) {}
+  }
+
+  /* 지침을 되돌릴 때, 그 지침을 바꾸게 한 규칙도 함께 뺀다(times = 지침이 학습으로 바뀐 시각들).
+     따로 되돌리게 하면 규칙이 남아 글이 그대로 나온다. 다른 때 배운 규칙은 건드리지 않는다. */
+  B.dropRulesAt = function (times, pfId) {
+    var hit = function (x) { return times.some(function (t) { return Math.abs((x.at || 0) - t) < 3000; }); };
+    ['tone', 'fact'].forEach(function (ty) {
+      var a = B.list(ty, pfId), b = a.filter(function (x) { return !hit(x); });
+      if (b.length === a.length) return;
+      B.save(ty, b, pfId, 'restore');
+      if (ty === 'tone') sampleKeys().forEach(function (k) { keepSamples(k, function (x) { return !hit(x); }); });
     });
   };
 
@@ -111,6 +127,7 @@
     '- fact: 작업 내용이 틀려서 고친 것 중 다른 현장의 글에도 똑같이 적용되는 것. 작업 방법과 순서, 쓰는 장비·약품, 부품 이름, 하지 않는 작업, 서비스 지역, 업체 방침.',
     '- once: 이번 현장에만 해당하는 사실. 기기 종류, 대수, 날짜, 지역, 오염 상태, 가격, 소요 시간, 사진 설명.',
     '- fact 와 once 중 어느 쪽인지 분명하지 않으면 once 로 둡니다.',
+    '- 규칙은 사용자 확인 없이 바로 적용됩니다. tone 은 같은 방향으로 2곳 이상 고쳤거나 사용자가 말로 요청한 것만 뽑습니다.',
     '- 한 번 바꾼 단어 하나를 넓은 규칙으로 부풀리지 않습니다. 오타와 띄어쓰기, 단순히 줄인 것은 뽑지 않습니다.',
     '- 문장을 지운 것은 내용이 틀렸다고 볼 근거가 있을 때만 뽑습니다.',
     '',
@@ -216,104 +233,88 @@
     if (!pairs.length && !(o.asks && o.asks.length)) return false;
     o.pfId = curPf();
     o.guides = ClaudeAI.writtenGuides(o.pfId);
-    var ov = ClaudeAI._overlay('<div id="blBox"></div>', 870), box = ov.querySelector('#blBox'), gone = false;
-    var close = function () { gone = true; if (ov.parentNode) ov.parentNode.removeChild(ov); };
-    var head = '<div style="font-size:16px;font-weight:800;margin-bottom:6px;">고친 내용을 다음 글에 반영할까요?</div>';
-    var btn = function (id, tx, cls, flex) { return '<button class="btn ' + cls + '" id="' + id + '" style="flex:' + flex + ';justify-content:center;">' + tx + '</button>'; };
-    function run() {
-      box.innerHTML = head + '<div style="font-size:13px;color:var(--mu);padding:18px 0;">고친 부분을 확인하는 중입니다...</div>' +
-        '<div style="display:flex;">' + btn('blNo', '이번만', 'b-ghost', 1) + '</div>';
-      box.querySelector('#blNo').onclick = close;
-      analyze(o, pairs).then(function (items) {
-        if (gone) return;
-        if (o.mix) items = items.filter(function (x) { return x.type !== 'once'; });   // 어느 작업의 사실인지 알 수 없다
-        if (!items.length) { close(); toast('다음 글에 반영할 내용이 없습니다'); return; }
-        show(items);
-      }).catch(function (e) {
-        if (gone) return;
-        console.warn('[BlogLearn]', e && e.message);
-        box.innerHTML = head + '<div style="font-size:13px;color:var(--mu);padding:18px 0;line-height:1.6;">고친 부분을 확인하지 못했습니다. 글은 저장되었습니다.</div>' +
-          '<div style="display:flex;gap:8px;">' + btn('blRe', '다시 시도', 'b-blue', 2) + btn('blNo', '닫기', 'b-ghost', 1) + '</div>';
-        box.querySelector('#blRe').onclick = run;
-        box.querySelector('#blNo').onclick = close;
-      });
-    }
-    function show(items) {
-      var pfName = '';
-      try { pfName = (Profiles.get(o.pfId) || {}).name || ''; } catch (e) {}
-      var sub = { tone: '모든 업종의 네이버 블로그 글에 적용됩니다.',
-        fact: (pfName ? '「' + pfName + '」 업종의 ' : '') + '블로그·SNS 글에 적용됩니다.',
-        once: '이 작업의 추가 메모에 저장됩니다. 다른 작업의 글에는 적용되지 않습니다.' };
-      box.innerHTML = head + ['tone', 'fact', 'once'].map(function (ty) {
-        var g = items.map(function (x, i) {
-          if (x.type !== ty) return '';
-          var ex = (x.before || x.after) ? (x.before || '(없음)') + ' → ' + (x.after || '(지움)') : '';
-          return '<label style="display:flex;gap:8px;padding:7px 0;cursor:pointer;"><input type="checkbox" class="blChk" data-i="' + i + '" checked>' +
-            '<span style="flex:1;min-width:0;font-size:13px;line-height:1.5;">' + esc(x.rule) +
-            (ex ? '<span style="display:block;font-size:11px;color:var(--mu);">' + esc(ex) + '</span>' : '') + '</span></label>';
-        }).join('');
-        return g ? '<div style="margin-top:12px;"><div style="font-size:13px;font-weight:800;">' + TITLE[ty] + '</div>' +
-          '<div style="font-size:11px;color:var(--mu);margin-bottom:2px;">' + esc(sub[ty]) + '</div>' + g + '</div>' : '';
-      }).join('') +
-        '<div style="display:flex;gap:8px;margin-top:14px;">' + btn('blOk', '반영', 'b-blue', 2) + btn('blNo', '이번만', 'b-ghost', 1) + '</div>';
-      box.querySelector('#blNo').onclick = close;
-      box.querySelector('#blOk').onclick = function () {
-        var pick = [];
-        box.querySelectorAll('.blChk').forEach(function (c) { if (c.checked) pick.push(items[+c.getAttribute('data-i')]); });
-        if (!pick.length) { close(); return; }
-        if (pick.some(function (x) { return x.conflicts.length; })) askGuide(pick);
-        else finish(pick, '다음 글부터 반영합니다');
-      };
-    }
-    function finish(pick, msg) {
-      close();
-      B.apply(pick, o.pfId);
-      /* 말투를 반영하기로 했을 때만 고친 글을 말투 예시로 남긴다 — 「이번만」이면 아무것도 배우지 않는다 */
-      if (pick.some(function (x) { return x.type === 'tone'; })) ClaudeAI.saveStyleSample(o.base, o.text);
-      addMemo(pick.filter(function (x) { return x.type === 'once'; }));
-      toast(msg);
-    }
-    /* 고른 규칙이 직접 쓴 지침과 어긋날 때 — 바뀔 줄을 보여 주고 묻는다 */
-    function askGuide(pick) {
-      var by = {};
-      pick.forEach(function (x) {
-        x.conflicts.forEach(function (c) {
-          var a = by[c.gi] = by[c.gi] || [];
-          if (!a.some(function (e) { return e.find === c.find; })) a.push(c);
-        });
-      });
-      var ids = Object.keys(by), can = ids.filter(function (i) { return !o.guides[i].locked; });
-      box.innerHTML = '<div style="font-size:16px;font-weight:800;margin-bottom:6px;">' + (can.length ? '지침도 수정할까요?' : '팀 지침과 다릅니다') + '</div>' +
-        '<div style="font-size:12px;color:var(--mu);line-height:1.6;">반영할 내용이 저장된 지침과 다릅니다. ' +
-        (can.length ? '지침을 수정하지 않으면 지침이 우선하므로, 해당 내용은 반영하지 않습니다.' : '팀장이 관리하는 지침이 우선하므로, 해당 내용은 반영하지 않습니다.') + '</div>' +
-        ids.map(function (i) {
-          var g = o.guides[i];
-          return '<div style="font-size:12px;font-weight:800;margin:12px 0 4px;">' + esc(g.label) + ' 지침' + (g.locked ? ' (팀장이 관리 — 수정할 수 없음)' : '') + '</div>' +
-            by[i].map(function (e) {
-              return '<div style="font-size:12px;color:#b91c1c;text-decoration:line-through;background:#fef2f2;border-radius:6px;padding:6px 8px;">' + esc(e.find) + '</div>' +
-                (g.locked ? '' : '<div style="font-size:12px;color:#166534;background:#f0fdf4;border-radius:6px;padding:6px 8px;margin:4px 0 8px;">' + (esc(e.replace) || '(이 내용을 지움)') + '</div>');
-            }).join('');
-        }).join('') +
-        '<div style="display:flex;gap:8px;margin-top:14px;">' + (can.length ? btn('blGo', '지침 수정', 'b-blue', 2) + btn('blKeep', '지침 유지', 'b-ghost', 1) : btn('blKeep', '확인', 'b-blue', 1)) + '</div>';
-      var rest = pick.filter(function (x) { return !x.conflicts.length; });
-      box.querySelector('#blKeep').onclick = function () {
-        if (rest.length) finish(rest, '지침과 다른 내용을 빼고 반영합니다');
-        else { close(); toast('지침을 그대로 유지합니다'); }
-      };
-      if (can.length) box.querySelector('#blGo').onclick = function () {
-        can.forEach(function (i) {
-          var g = o.guides[i];
-          ClaudeAI.updateGuide(g.ch, g.pf, B.patchGuide(g.text, by[i]), 'learn');
-        });
-        /* 고칠 수 없는 팀 지침하고만 부딪히는 규칙은 저장해도 효과가 없다 */
-        finish(pick.filter(function (x) {
-          return !x.conflicts.length || x.conflicts.some(function (c) { return !o.guides[c.gi].locked; });
-        }), '지침을 수정했습니다. 다음 글부터 반영합니다');
-      };
-    }
-    run();
+    o.at = where();
+    analyze(o, pairs).then(function (items) {
+      var hit = items.filter(function (x) { return x.conflicts.length; });
+      finish(o, items.filter(function (x) { return !x.conflicts.length; }));
+      if (hit.length) whenFree(function () { askGuide(o, hit); });
+    }).catch(function (e) { console.warn('[BlogLearn] 학습 건너뜀', e && e.message); });
     return true;
   };
+  function where() {
+    return [typeof currentFolderName !== 'undefined' && currentFolderName, typeof currentWorkId !== 'undefined' && currentWorkId].join('|');
+  }
+  /* ⚠️ 분석하는 몇 초 사이에 다른 작업을 열 수 있다. 메모와 예시 글은 열린 작업에 붙으므로 그때는 넣지 않는다. */
+  function finish(o, items) {
+    var rules = items.filter(function (x) { return x.type !== 'once'; }), same = where() === o.at;
+    if (same && !o.mix) addMemo(items.filter(function (x) { return x.type === 'once'; }));
+    if (!rules.length) return;
+    B.apply(rules, o.pfId);
+    if (rules.some(function (x) { return x.type === 'tone'; }) && curPf() === o.pfId) ClaudeAI.saveStyleSample(o.base, o.text);
+    toast('고친 내용을 다음 글부터 반영합니다');
+  }
+  /* 다른 창을 쓰는 중이면 닫힐 때까지 기다린다(최대 5분) */
+  function whenFree(fn) {
+    var n = 0;
+    (function tick() {
+      if (!document.querySelector('.ov-lock')) return fn();
+      if (n++ < 300) setTimeout(tick, 1000);
+    })();
+  }
+  /* 「지침 유지」를 고른 줄 — 같은 줄로 다시 묻지 않는다. 그 줄을 고치면 글자가 달라져 다시 묻는다. */
+  var KEEP_LS = 'ai_blog_guide_keep';
+  B.kept = function (g, find) {
+    try {
+      return JSON.parse(localStorage.getItem(KEEP_LS) || '[]').some(function (x) {
+        return x.k === g.ch + '|' + g.pf && (x.f.indexOf(find) >= 0 || find.indexOf(x.f) >= 0);
+      });
+    } catch (e) { return false; }
+  };
+  B.keep = function (g, find) {
+    try {
+      var a = JSON.parse(localStorage.getItem(KEEP_LS) || '[]');
+      a.push({ k: g.ch + '|' + g.pf, f: find });
+      localStorage.setItem(KEEP_LS, JSON.stringify(a.slice(-30)));
+    } catch (e) {}
+  };
+  /* 직접 쓴 지침과 어긋날 때만 묻는다. 사용자에게 묻는 것은 이것 하나뿐이다. */
+  function askGuide(o, items) {
+    var by = {};
+    items.forEach(function (x) {
+      x.conflicts.forEach(function (c) {
+        if (o.guides[c.gi].locked || B.kept(o.guides[c.gi], c.find)) return;   // 팀장이 관리하는 지침 · 유지하기로 한 줄
+        var a = by[c.gi] = by[c.gi] || [];
+        if (!a.some(function (e) { return e.find === c.find; })) a.push(c);
+      });
+    });
+    var ids = Object.keys(by);
+    if (!ids.length) return;
+    var ov = ClaudeAI._overlay('<div id="blBox"></div>', 870), box = ov.querySelector('#blBox');
+    var close = function () { if (ov.parentNode) ov.parentNode.removeChild(ov); };
+    box.innerHTML = '<div style="font-size:16px;font-weight:800;margin-bottom:6px;">지침도 수정할까요?</div>' +
+      '<div style="font-size:12px;color:var(--mu);line-height:1.6;">글에서 고친 내용이 저장된 지침과 다릅니다.</div>' +
+      ids.map(function (i) {
+        return '<div style="font-size:12px;font-weight:800;margin:12px 0 4px;">' + esc(o.guides[i].label) + ' 지침</div>' +
+          by[i].map(function (e) {
+            return '<div style="font-size:12px;color:#b91c1c;text-decoration:line-through;background:#fef2f2;border-radius:6px;padding:6px 8px;">' + esc(e.find) + '</div>' +
+              '<div style="font-size:12px;color:#166534;background:#f0fdf4;border-radius:6px;padding:6px 8px;margin:4px 0 8px;">' + (esc(e.replace) || '(이 내용을 지움)') + '</div>';
+          }).join('');
+      }).join('') +
+      '<div style="display:flex;gap:8px;margin-top:14px;"><button class="btn b-blue" id="blGo" style="flex:2;justify-content:center;">지침 수정</button>' +
+      '<button class="btn b-ghost" id="blKeep" style="flex:1;justify-content:center;">지침 유지</button></div>';
+    box.querySelector('#blKeep').onclick = function () {
+      close();
+      ids.forEach(function (i) { by[i].forEach(function (e) { B.keep(o.guides[i], e.find); }); });
+    };
+    box.querySelector('#blGo').onclick = function () {
+      close();
+      ids.forEach(function (i) {
+        var g = o.guides[i];
+        ClaudeAI.updateGuide(g.ch, g.pf, B.patchGuide(g.text, by[i]), 'learn');
+      });
+      finish(o, items.filter(function (x) { return x.conflicts.some(function (c) { return by[c.gi]; }); }));
+    };
+  }
 
   /* ── 글을 만들 때 붙이는 규칙 ───────────────────────── */
   B.blocks = function (chId) {
@@ -346,7 +347,7 @@
     function hasHist(ty) { return !!window.GuideHistory && GuideHistory.list(keyOf(ty, pfId)).length > 1; }
     function paint() {
       box.innerHTML = '<div style="font-size:16px;font-weight:800;margin-bottom:4px;">학습한 내용</div>' +
-        '<div style="font-size:11px;color:var(--mu);line-height:1.6;margin-bottom:6px;">글을 고치고 닫을 때 반영하기로 한 규칙입니다. 직접 쓴 지침과 다르면 직접 쓴 지침이 우선합니다.</div>' +
+        '<div style="font-size:11px;color:var(--mu);line-height:1.6;margin-bottom:6px;">고친 글에서 배워 다음 글에 자동으로 반영하는 규칙입니다. 직접 쓴 지침과 다르면 직접 쓴 지침이 우선합니다.</div>' +
         '<label style="display:flex;gap:8px;align-items:center;font-size:13px;padding:6px 0;"><input type="checkbox" id="bmOn"' + (off ? '' : ' checked') + '>고친 내용 학습 사용</label>' +
         ['tone', 'fact'].map(function (ty) {
           return '<div style="font-size:13px;font-weight:800;margin:10px 0 4px;">' + TITLE[ty] + ' <span style="font-weight:400;font-size:11px;color:var(--mu);">' +

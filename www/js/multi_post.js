@@ -130,7 +130,7 @@
       fac: (isFac && typeof facilityCustomer !== 'undefined') ? facilityCustomer : null,
       units: (typeof units !== 'undefined' && units) || [] };
   }
-  /* sel: [{folder:'' (열린 작업) | 폴더명, apt, memo}] */
+  /* sel: [{folder:'' (열린 작업) | 폴더명, apt}] */
   M.loadWorks = async function (sel) {
     var out = [];
     for (var i = 0; i < sel.length; i++) {
@@ -140,7 +140,6 @@
         try { w = await loadFolder(sel[i].folder); }
         catch (e) { throw new Error('「' + (sel[i].apt || '선택한 작업') + '」 작업을 읽지 못했습니다'); }
       }
-      w.memo = String(sel[i].memo || '').trim();
       out.push(w);
     }
     /* 날짜 → 시작 시간 순. 시간이 없으면 고른 순서 */

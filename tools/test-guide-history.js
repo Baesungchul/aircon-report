@@ -38,8 +38,14 @@ chk('말투를 되돌리면 그 뒤의 예시 글만 빠진다', () => {
   ctx.BlogLearn.dropSamplesSince(20);
   must(st.ai_blog_style_samples === '[{"t":"전","at":10}]' && st.ai_blog_style_samples__pf_2 === '[]');
 });
-chk('「이번만」이면 말투 예시도 저장하지 않는다', () => {
-  must(!/saveStyleSample\((?!aiText)/.test(rd('ai.js').replace(/\/\*[\s\S]*?\*\//g, '')), '확인 없이 저장하는 곳이 남아 있습니다');
+chk('지침을 되돌리면 그때 배운 규칙만 함께 빠진다', () => {
+  const B = ctx.BlogLearn;
+  B.save('tone', [{ t: '옛', at: 1000 }, { t: '그때', at: 50000 }], 'pf_1'); st.ai_blog_style_samples = JSON.stringify([{ t: 'a', at: 1000 }, { t: 'b', at: 50010 }]);
+  B.dropRulesAt([49990], 'pf_1');
+  must(B.list('tone').map(x => x.t).join() === '옛' && JSON.parse(st.ai_blog_style_samples).length === 1);
+});
+chk('말투 예시는 말투를 배웠을 때만 저장한다', () => {
+  must(!/saveStyleSample\((?!aiText)/.test(rd('ai.js').replace(/\/\*[\s\S]*?\*\//g, '')), 'ai.js 에 따로 저장하는 곳이 남아 있습니다');
 });
 chk('서버 백업에 넣지 않는다', () => must(/SKIP_KEYS = \{[^}]*'ai_guide_history'/.test(rd('appdata_backup.js'))));
 chk('지침이 저장되는 두 경로(직접·팀)가 모두 기록한다', () => must((rd('ai.js').match(/GuideHistory\.note\(/g) || []).length === 2));

@@ -69,8 +69,12 @@ chk('대기 창은 뒤로가기로 지워지지 않는다', () => {
   const st = rd('state.js'); must(/_BACK_SKIP_IDS = \{\s*overlay:1/.test(st) && /busy\.classList\.contains\('show'\)/.test(st));
 });
 chk('끄면 배우지도 적용하지도 않는다', () => { store.ai_blog_learn_off = '1'; must(B.blocks('naver').length === 0 && B.offer({ chId: 'naver', base: 'a', text: 'b' }) === false); });
-chk('두 가지 글 작성 경로가 모두 학습한 규칙을 쓴다', () => {
-  const ai = rd('ai.js'); must((ai.match(/guideBlocks\(/g) || []).length === 3);
+chk('세 가지 글 작성 경로가 모두 학습한 규칙을 쓴다', () => {
+  const ai = rd('ai.js'); must((ai.match(/guideBlocks\(/g) || []).length === 4);
+});
+chk('여러 플랫폼에서 고친 글을 한 번에 넘긴다 — 고친 것이 없으면 묻지 않는다', () => {
+  delete store.ai_blog_learn_off;
+  must(B.offer({ parts: [{ chId: 'naver', base: '확인했습니다.', text: '확인했습니다.' }, { chId: 'insta', base: '세척했습니다.', text: '세척했습니다.' }] }) === false);
 });
 console.log((bad ? '❌ 실패 ' + bad : '✅ 통과') + ' / ' + ok + '건');
 process.exit(bad ? 1 : 0);

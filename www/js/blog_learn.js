@@ -135,6 +135,7 @@
     '',
     '[분류]',
     '- tone: 말투. 문장 끝맺음, 호칭, 자주 바꾸는 단어, 문장 길이처럼 사실은 그대로이고 표현만 바뀐 것.',
+    '- tone 은 네이버 블로그에서 고친 부분만 근거로 삼습니다. 같은 내용을 여러 플랫폼에서 고쳤으면 규칙은 하나만 뽑습니다.',
     '- fact: 작업 내용이 틀려서 고친 것 중 다른 현장의 글에도 똑같이 적용되는 것. 작업 방법과 순서, 쓰는 장비·약품, 부품 이름, 하지 않는 작업, 서비스 지역, 업체 방침.',
     '- once: 이번 현장에만 해당하는 사실. 기기 종류, 대수, 날짜, 지역, 오염 상태, 가격, 소요 시간, 사진 설명.',
     '- fact 와 once 중 어느 쪽인지 분명하지 않으면 once 로 둡니다.',
@@ -203,7 +204,7 @@
     B.list('fact', o.pfId).forEach(function (r, i) { sent['F' + (i + 1)] = r.t; old.push('F' + (i + 1) + ' (fact) ' + r.t); });
     var L = ['[고친 부분]'];
     pairs.slice(0, 25).forEach(function (p, i) {
-      L.push((i + 1) + '.', '처음: ' + (p.a.slice(0, 400) || '(없음 — 새로 쓴 문장)'), '고침: ' + (p.b.slice(0, 400) || '(지움)'));
+      L.push((i + 1) + '. (' + ClaudeAI.channelLabel(p.ch) + ')', '처음: ' + (p.a.slice(0, 400) || '(없음 — 새로 쓴 문장)'), '고침: ' + (p.b.slice(0, 400) || '(지움)'));
     });
     if (o.asks && o.asks.length) L.push('', '[사용자가 AI 에게 고쳐 달라고 적은 말]', o.asks.map(function (x) { return '- ' + x.slice(0, 300); }).join('\n'));
     if (old.length) L.push('', '[이미 저장된 규칙]', old.join('\n'));
@@ -240,13 +241,22 @@
     try { ClaudeAI.persistPostsToFolder(); } catch (e) {}
   }
 
-  /* 결과 화면을 닫은 뒤 부른다. o: {base, text, chId, asks, mix} */
+  /* 결과 화면을 닫은 뒤 부른다. o: {base, text, chId, asks, mix}
+     한번에 쓰기는 {parts:[{base, text, chId, asks}], mix} — 고친 글을 모아 요청 한 번으로 확인한다 */
   B.offer = function (o) {
-    if (B.off() || !SNS[o.chId]) return false;
-    var pairs = B.diff(o.base, o.text);
-    if (!pairs.length && !(o.asks && o.asks.length)) return false;
-    o.pfId = curPf();
-    o.guides = ClaudeAI.writtenGuides(o.chId, o.pfId);
+    if (B.off()) return false;
+    var pairs = [], asks = [], ed = (o.parts || [o]).filter(function (p) {
+      if (!SNS[p.chId]) return false;
+      var d = B.diff(p.base, p.text);
+      if (!d.length && !(p.asks && p.asks.length)) return false;
+      d.forEach(function (x) { x.ch = p.chId; pairs.push(x); });
+      asks = asks.concat(p.asks || []);
+      return true;
+    });
+    if (!ed.length) return false;
+    var nv = ed.filter(function (p) { return p.chId === 'naver'; })[0], mixed = !!o.mix;
+    o = { mix: mixed, asks: asks, chId: nv ? 'naver' : ed[0].chId, base: (nv || ed[0]).base, text: (nv || ed[0]).text, pfId: curPf(), guides: [] };
+    ed.forEach(function (p) { o.guides = o.guides.concat(ClaudeAI.writtenGuides(p.chId, o.pfId)); });
     o.at = where();
     /* 확인하는 몇 초 동안 화면을 막고 안내한다(2026-12-23 사용자 요청).
        뒤에서 돌리면 다른 창을 쓰는 도중에 「지침도 수정할까요?」가 떠서 무엇을 묻는지 알 수 없다. */
@@ -264,9 +274,9 @@
       if (o.mix) items = items.filter(function (x) { return x.type !== 'once'; });   // 어느 작업의 사실인지 알 수 없다
       /* 팀장이 관리하는 지침은 고칠 수 없다. 작업 내용은 다른 채널에도 쓰이므로 배우고, 말투는 이 채널에만 쓰여 배울 이유가 없다 */
       items = items.filter(function (x) {
-        if (!x.conflicts.length || !o.guides[x.conflicts[0].gi].locked) return true;
-        x.conflicts = [];
-        return x.type === 'fact';
+        var open = x.conflicts.filter(function (c) { return !o.guides[c.gi].locked; }), hadLock = open.length < x.conflicts.length;
+        x.conflicts = open;
+        return !hadLock || x.type === 'fact';
       });
       var hit = items.filter(function (x) { return x.conflicts.length; });
       finish(o, items.filter(function (x) { return !x.conflicts.length; }));

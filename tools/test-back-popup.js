@@ -99,8 +99,8 @@ chk('AI 팝업들에 닫기/취소 버튼이 있다', () => {
   let m; while ((m = re.exec(s)) !== null) at.push(m.index);
   must(at.length >= 8, 'overlayShell 팝업이 ' + at.length + '개뿐입니다 (검사 기준이 낡았습니다)');
   const bad = [];
-  at.forEach(i => {
-    const blk = s.slice(i, i + 4000);
+  at.forEach((i, n) => {
+    const blk = s.slice(i, Math.min(at[n + 1] || s.length, i + 9000));   // 다음 팝업의 버튼을 세지 않는다
     if (!/id="[A-Za-z]*(Close|Cancel|close|cancel)"/.test(blk)) bad.push(i);
   });
   must(!bad.length, at.length + '개 중 ' + bad.length + '개에 닫기 버튼이 없습니다');

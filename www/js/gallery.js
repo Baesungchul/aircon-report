@@ -209,6 +209,29 @@
     }
   }
 
+  /* ★ 2026-12-23 여러 작업을 합친 글의 사진 저장 (multi_post.js).
+       파일 이름 끝 번호가 글 속 표시(🔴 작업 전 2)의 번호와 같다. 성공하면 true */
+  async function exportListToGallery(list) {
+    if (!isNative() || !_plugin()) { _toast('이 기능은 앱에서만 지원됩니다', 'err'); return false; }
+    const album = ALBUM + '/' + ((typeof kstDateStr === 'function') ? kstDateStr() : new Date().toISOString().slice(0, 10)) + '_blog';
+    let ok = 0, fail = 0;
+    try {
+      if (typeof showOverlay === 'function') showOverlay('갤러리에 저장 중...');
+      for (let i = 0; i < list.length; i++) {
+        if (typeof setProg === 'function') setProg((i / list.length) * 100, '갤러리 저장 ' + (i + 1) + '/' + list.length);
+        const fname = String(i + 1).padStart(2, '0') + '_' + list[i].kind + '_' + list[i].n + '.jpg';
+        try {
+          const r = await _resolvePhoto(list[i].p);
+          if (!r) throw new Error('사진 없음');
+          await saveImageToGallery(r.blob || r.dataUrl, fname, album);
+          ok++;
+        } catch (e) { fail++; console.warn('[갤러리] 실패:', fname, e.message); }
+      }
+    } finally { if (typeof hideOverlay === 'function') hideOverlay(); }
+    _toast(ok ? ('갤러리에 저장했습니다' + (fail ? ' (' + fail + '장 실패)' : '')) : '갤러리에 저장하지 못했습니다', fail ? 'err' : 'ok');
+    return ok > 0;
+  }
+
   // 호수 1개의 사진을 현재 작업 앨범에 저장 (호수 카드의 "갤러리 저장" 버튼)
   async function exportUnitPhotosToGallery(uid) {
     if (!isNative()) { _toast('이 기능은 앱에서만 지원됩니다', 'err'); return; }
@@ -261,6 +284,7 @@
     exportAllStoredPhotosToGallery: exportAllStoredPhotosToGallery,
     exportCurrentWorkPhotosToGallery: exportCurrentWorkPhotosToGallery,
     exportUnitPhotosToGallery: exportUnitPhotosToGallery,
+    exportListToGallery: exportListToGallery,
     workAlbumName: workAlbumName,
     ALBUM: ALBUM
   };

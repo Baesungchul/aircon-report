@@ -1658,7 +1658,7 @@ async function _cpsBuildUnitsFromSession(dateDir, sess){
     try {
       var sc = CloudPhotoSync.postScope();
       if (!_postSyncOn(sc) || !post || !post.id) return false;
-      await _postsCol(sc.ownerUid, sc.workId).doc(safeId(post.id)).set({
+      var _doc = {
         id: post.id,
         ch: post.ch || 'naver',
         text: String(post.text || ''),
@@ -1666,7 +1666,9 @@ async function _cpsBuildUnitsFromSession(dateDir, sess){
         authorUid: myUid(),
         deleted: false,
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      }, { merge: true });
+      };
+      if (post.mix) _doc.mix = post.mix;   // ★ 2026-12-23 여러 작업 글이 쓴 사진 목록 (multi_post.js)
+      await _postsCol(sc.ownerUid, sc.workId).doc(safeId(post.id)).set(_doc, { merge: true });
       return true;
     } catch (e) {
       console.warn('[글작성] 클라우드 반영 실패', e && (e.code || e.message));
@@ -1712,6 +1714,7 @@ async function _cpsBuildUnitsFromSession(dateDir, sess){
       if (r.deleted) { tombs[r.id] = 1; return; }
       if (typeof r.text !== 'string' || !r.text) return;
       remote[r.id] = { id: r.id, ch: r.ch || 'naver', text: r.text, at: r.at || 0 };
+      if (r.mix) remote[r.id].mix = r.mix;
     });
 
     var before = JSON.stringify(workPosts);
@@ -1728,6 +1731,7 @@ async function _cpsBuildUnitsFromSession(dateDir, sess){
         if (!(sc.borrowed && CloudPhotoSync._fullPostIds && CloudPhotoSync._fullPostIds[p.id])) localOnly.push(p);
         return;
       }
+      if (p.mix && !r.mix) r.mix = p.mix;   // 옛 버전이 고쳐 올린 글에는 사진 목록이 없다 — 내 것을 지킨다
       // 같은 글이면 나중에 고친 쪽을 남긴다
       merged.push(((r.at || 0) > (p.at || 0)) ? r : p);
     });

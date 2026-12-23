@@ -178,7 +178,7 @@ const imgs = (h) => (h.match(/<img[^>]*src="([^"]*)"/g) || [])
 });
 
   await chk('마커가 있을 때만 버튼을 띄운다', () => {
-  must(/Preview\.hasMarker\(text\) && hasPhotosInWork\(\)/.test(aiSrc),
+  must(/Preview\.hasMarker\(text\) && \(mix \|\| hasPhotosInWork\(\)\)/.test(aiSrc),
        '마커·사진 유무를 안 보고 버튼을 띄웁니다 (견적서에도 뜹니다)');
   return '조건 확인';
 });

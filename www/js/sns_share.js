@@ -91,6 +91,9 @@
   /* ── 현재 작업의 사진을 '보이는 순서대로' 모은다 ──
      순서 = 호수 순 → 작업전 → 작업후 → 특이사항. 글의 흐름과 같은 순서다. */
   function collect() {
+    /* ★ 2026-12-23 여러 작업을 합친 글이면 그 글이 고른 사진만 쓴다 (multi_post.js) */
+    var mix = window.MultiPost && MultiPost.active();
+    if (mix) return mix.filter(function (x) { return x.p; });
     var out = [];
     if (typeof units === 'undefined' || !Array.isArray(units)) return out;
     /* ⭐ unit/role 은 cloud_photo_sync 가 쓰는 것과 똑같은 값이어야 한다 —
@@ -187,6 +190,7 @@
       return false;
     }
     try {
+      if (window.MultiPost && MultiPost.active()) return await Gallery.exportListToGallery(collect());
       await Gallery.exportCurrentWorkPhotosToGallery();
       return true;
     } catch (e) {
@@ -532,10 +536,12 @@
   async function existingUrl(it) {
     try {
       if (!it || !it.p || it.p._borrowedIncoming || !it.p.fileName) return '';
-      if (typeof currentFolderName === 'undefined' || !currentFolderName) return '';
+      /* 여러 작업 글은 사진마다 폴더가 다르다(it.folder) — 없으면 열린 작업 */
+      var fd = it.folder || (typeof currentFolderName !== 'undefined' && currentFolderName) || '';
+      if (!fd) return '';
       if (typeof _cpsCloudName !== 'function' || typeof _cpsSafeId !== 'function') return '';
       var cn = _cpsCloudName(it.unit || '', it.role || '', it.p.fileName);
-      var path = 'sharedPhotos/' + Cloud.user.uid + '/' + _cpsSafeId(currentFolderName) + '/' + cn + '.jpg';
+      var path = 'sharedPhotos/' + Cloud.user.uid + '/' + _cpsSafeId(fd) + '/' + cn + '.jpg';
       return (await firebase.storage().ref(path).getDownloadURL()) || '';
     } catch (e) { return ''; }
   }
@@ -649,6 +655,7 @@
     (async function () {
       try {
         if (typeof showOverlay === 'function') showOverlay('PC용 링크 만드는 중...');
+        if (window.MultiPost) text = MultiPost.alignText(text);
         var res = await makeLink(chId, text, all);
         if (typeof hideOverlay === 'function') hideOverlay();
         showLink(res);

@@ -201,7 +201,7 @@ chk('견적서·일정 분석에는 이 규칙을 붙이지 않는다', () => {
     must(!/PRIVACY_RULE/.test(SRC.slice(q, q + 2500)), '견적서에도 붙였습니다');
   }
   const n = (SRC.match(/PRIVACY_RULE/g) || []).length;
-  must(n === 2, 'PRIVACY_RULE 을 ' + n + '번 씁니다 (정의 1 + 글쓰기 1 이어야 합니다)');
+  must(n === 3, 'PRIVACY_RULE 을 ' + n + '번 씁니다 (정의 1 + 글쓰기 1 + 여러 작업 글 1 이어야 합니다)');
   return '글쓰기에만';
 });
 

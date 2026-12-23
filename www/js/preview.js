@@ -47,6 +47,9 @@
      ☠️ sns_share.js 의 collect() 와 같은 순서·같은 kind 여야 한다.
         여기서만 순서를 바꾸면 화면에서 본 배치와 PC 링크 결과가 어긋난다. */
   function collect() {
+    /* ★ 2026-12-23 여러 작업을 합친 글이면 그 글이 고른 사진만 쓴다 (multi_post.js) */
+    var mix = window.MultiPost && MultiPost.active();
+    if (mix) return mix;
     var out = [];
     if (typeof units === 'undefined' || !Array.isArray(units)) return out;
     units.forEach(function (u) {
@@ -119,7 +122,7 @@
     }
     var POOL = { before: poolOf('before'), after: poolOf('after'), special: poolOf('special') };
 
-    function markUse(i) { used[i] = true; return [photos[i]]; }
+    function markUse(i) { used[i] = true; return photos[i] ? [photos[i]] : []; }   // 빈 칸 = 못 찾은 사진(번호만 지킨다)
     function takeKindNth(k, nth) {
       var arr = POOL[k] || [];
       if (nth > 0) {
@@ -184,7 +187,7 @@
 
     /* 남은 사진을 문단 사이에 고르게 흩는다 — 제목(첫 문단) 앞에는 넣지 않는다 */
     var left = [];
-    photos.forEach(function (u, i) { if (!used[i]) left.push(u); });
+    photos.forEach(function (u, i) { if (!used[i] && u) left.push(u); });
     if (left.length) {
       var pPos = [], firstImg = -1;
       blocks.forEach(function (b, i) {
@@ -257,7 +260,9 @@
     }
     return Promise.all(list.map(function (x) { return toUrl(x.p); })).then(function (urls) {
       var photos = [], kinds = [];
-      urls.forEach(function (u, i) { if (u) { photos.push(u); kinds.push(list[i].kind); } });
+      /* 여러 작업 글은 못 읽은 사진도 빈 칸으로 남긴다 — 빼면 뒤 사진이 다른 작업 자리로 밀린다 */
+      var keep = !!(window.MultiPost && MultiPost.active());
+      urls.forEach(function (u, i) { if (u || keep) { photos.push(u); kinds.push(list[i].kind); } });
       return build(text, photos, kinds, opts);
     });
   };

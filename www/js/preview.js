@@ -266,6 +266,16 @@
       return build(text, photos, kinds, opts);
     });
   };
+  /* SNS 글 결과 화면의 작업 사진 한 줄 (2026-12-24). 사진 원본을 그대로 그리므로 앞의 10장만 보여 준다 */
+  P.strip = function () {
+    var list = collect().filter(function (x) { return x.p; }), show = list.slice(0, 10);
+    return Promise.all(show.map(function (x) { return toUrl(x.p); })).then(function (urls) {
+      return '<div style="font-size:11px;color:var(--mu);margin-bottom:4px;">작업 사진 ' + list.length + '장 — 글과 사진은 따로 올라갑니다</div>' +
+        '<div style="display:flex;gap:6px;overflow-x:auto;height:64px;">' + urls.map(function (u) {
+          return u ? '<img src="' + u + '" alt="" style="flex:none;width:64px;height:64px;object-fit:cover;border-radius:8px;">' : '';
+        }).join('') + (list.length > 10 ? '<div style="flex:none;align-self:center;font-size:12px;color:var(--mu);padding:0 8px;">외 ' + (list.length - 10) + '장</div>' : '') + '</div>';
+    });
+  };
   /* 참고 화면용 — 사진 밑에 글에 적힌 마커 원문((사진: 🔴 작업 전 1) …)을 그대로 적어 준다 */
   P.renderRef = function (text) { return P.render(text, { captions: true }); };
 

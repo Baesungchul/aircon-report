@@ -8,10 +8,10 @@ const must = (c, m) => { if (!c) throw new Error(m || '조건 불일치'); };
 const cut = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error('코드를 찾지 못했습니다: ' + a); return src.slice(i, j); };
 let paid = 0, blog, sns;
 let saved = [];
-const ctx = { savePostToWork: (k) => { saved.push(k); return 'id_' + k; }, Subs: { consumeAI() { paid++; } }, structById: () => null,
+const ctx = { setTimeout, console: { log() {}, warn() {} }, savePostToWork: (k) => { saved.push(k); return 'id_' + k; }, Subs: { consumeAI() { paid++; } }, structById: () => null,
   generatePost: async () => blog(), generateMixPost: async () => ({ text: blog() }), generateSnsPosts: async (c) => sns(c) };
 ctx.window = ctx; vm.createContext(ctx);
-vm.runInContext(cut('  function splitSns(', '  /* 고른 플랫폼 글을 동시에') + cut('  async function runSnsJob(', '  async function generatePost('), ctx);
+vm.runInContext(cut('  function failAgain(', '  var _abortCtls') + cut('  function splitSns(', '  /* 고른 플랫폼 글을 동시에') + cut('  async function runSnsJob(', '  async function generatePost('), ctx);
 const ALL = ['naver', 'daangn', 'insta', 'facebook'];
 const full = (c) => ({ texts: Object.fromEntries(c.map(k => [k, k + ' 글'])) });
 const boom = () => { throw new Error('서버 오류'); };
@@ -53,6 +53,25 @@ const boom = () => { throw new Error('서버 오류'); };
     const tabs = { cur: 0, job: { st: { id: 'steps' }, paid: { sns: 1 } }, items: [{ ch: 'insta', text: '앞 글', pid: 'p1', done: true, ctx: { base: '앞 글' } }] };
     paid = 0; sns = boom; must(await c2.redoTab(tabs) === false && tabs.items[0].text === '앞 글' && tabs.items[0].done && paid === 0);
     sns = full; must(await c2.redoTab(tabs) && tabs.items[0].text === 'insta 글' && !tabs.items[0].done && paid === 1 && tabs.job.st.id === 'steps' && tabs.old.length === 1, paid);
+  });
+  await chk('구분 줄 대신 플랫폼 이름을 제목으로 써도 나눈다. 본문에 나온 이름은 나누지 않는다', () => {
+    const t = ctx.splitSns('## 당근 소식\nA\n**[인스타그램]**\nB\n인스타 글', ['daangn', 'insta']); must(t.daangn === 'A' && t.insta === 'B\n인스타 글', JSON.stringify(t));
+  });
+  await chk('AI 가 글 대신 다른 말을 하면 그 내용을 실패 이유로 보여 준다', async () => {
+    paid = 0; sns = () => ({ texts: {}, raw: '사진은 에어컨입니다' }); const r = await ctx.runSnsJob({ paid: {} }, ['daangn', 'insta']);
+    must(/사진은 에어컨입니다/.test(r.insta.err) && paid === 0);
+  });
+  await chk('일시적인 실패는 한 번만 다시 하고, 차감은 1회다', async () => {
+    paid = 0; let n = 0; sns = (c) => { if (++n === 1) throw ctx.failAgain('끊김', 1); return full(c); };
+    let r = await ctx.runSnsJob({ paid: {} }, ['daangn', 'insta']); must(r.insta.text && n === 2 && paid === 1, n + '/' + paid);
+    n = 0; sns = () => { n++; throw ctx.failAgain('끊김', 1); }; r = await ctx.runSnsJob({ paid: {} }, ['insta']); must(r.insta.err === '끊김' && n === 2, n);
+    n = 0; sns = () => { n++; throw new Error('잘못된 요청'); }; await ctx.runSnsJob({ paid: {} }, ['insta']); must(n === 1, n);
+  });
+  await chk('업종 확인: 분명히 다르다고 답할 때만 막는다', () => {
+    vm.runInContext(cut('  function parseInd(', '  /* 돌려주는 값: null = 맞음'), ctx);
+    must(ctx.parseInd('```json\n{"match":false,"seen":"에어컨","work":2}\n```', 3).work === 2);
+    ['{"match":true}', '모르겠습니다', '{"match":false}', '{깨짐}', ''].forEach(x => must(ctx.parseInd(x, 1) === null, x));
+    must(ctx.parseInd('{"match":false,"seen":"에어컨","work":9}', 1).work === 1);
   });
   await chk('작업 파일에는 글을 차례대로 쓴다', () => must(/_postsQ\.then\(function \(\) \{ return writePostsToFolder/.test(src)));
   await chk('빈 블로그 글은 실패로 보고 차감하지 않는다', async () => {

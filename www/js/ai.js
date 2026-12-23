@@ -332,6 +332,19 @@
      ⚠️ 중단·시간초과는 오류로 던지되 code 를 붙여, 부르는 쪽이 실패 토스트를 띄울지
         조용히 넘어갈지 가릴 수 있게 한다. */
   var AI_TIMEOUT_MS = 90000;      // 90초. 사진 6장짜리 글도 이 안에 끝난다
+  var POST_TIMEOUT_MS = 150000;   // 글쓰기는 요청 2개가 신호를 나눠 쓴다. 중계 서버 한도(300초)보다는 짧게
+  /* ★ 2026-12-24 일시적인 실패는 스스로 한 번 더 한다 (사용자 신고: 네이버만 되고 나머지 3개가 실패, 다시 만들기로는 성공)
+       e.again = 다시 해 볼 만한 실패까지 기다릴 시간(ms). 없으면 다시 하지 않는다. */
+  function failAgain(msg, ms) { var e = new Error(msg); e.again = ms; return e; }
+  async function withRetry(fn) {
+    try { return await fn(); }
+    catch (e) {
+      if (!e || !e.again) throw e;
+      console.warn('[AI] 다시 시도', e.message);
+      await new Promise(function (r) { setTimeout(r, e.again); });
+      return fn();
+    }
+  }
   var _abortCtls = [];            // 한번에 쓰기는 요청 2개가 동시에 돈다 (2026-12-24)
   function _dropCtl(c) { var i = _abortCtls.indexOf(c); if (i >= 0) _abortCtls.splice(i, 1); }
   ClaudeAI.cancel = function () {
@@ -373,7 +386,7 @@
     try { ctl = new AbortController(); } catch (e) {}
     if (ctl) {
       _abortCtls.push(ctl);
-      timer = setTimeout(function () { timedOut = true; try { ctl.abort(); } catch (e) {} }, AI_TIMEOUT_MS);
+      timer = setTimeout(function () { timedOut = true; try { ctl.abort(); } catch (e) {} }, opts.timeout || AI_TIMEOUT_MS);
     }
     try {
       res = await fetch(PROXY_URL, {
@@ -391,7 +404,7 @@
         err.code = timedOut ? 'TIMEOUT' : 'CANCELLED';
         throw err;
       }
-      throw new Error('네트워크 오류: ' + (e && e.message));
+      throw failAgain('네트워크 연결이 끊겼습니다. 신호를 확인하고 다시 시도해 주세요.', 3000);
     }
     if (timer) clearTimeout(timer);
     _dropCtl(ctl);
@@ -402,16 +415,19 @@
            아니라 토큰 갱신이 실패한 것(대개 네트워크 불안정)이다. 실제로는 로그인된 사용자한테
            "로그인하라"고 하면 혼란만 준다 — 정확한 원인을 알려준다. */
       if (_hp.hadUser) {
-        throw new Error('네트워크가 불안정해 인증에 실패했습니다. 신호가 좋은 곳에서 다시 시도해 주세요.');
+        throw failAgain('네트워크가 불안정해 인증에 실패했습니다. 신호가 좋은 곳에서 다시 시도해 주세요.', 3000);
       }
       throw new Error('AI 기능은 로그인 후 사용할 수 있습니다. 설정에서 로그인해 주세요.');
     }
     if (res.status === 503) {
-      throw new Error('인증 서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+      throw failAgain('인증 서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.', 3000);
     }
     if (!res.ok) {
       var msg = (data && data.error && (data.error.message || data.error)) || ('HTTP ' + res.status);
-      throw new Error('AI 서버 오류: ' + String(msg).slice(0, 180));
+      /* 429 = 1분 사용량 초과(사진이 많은 요청 2개가 겹치면 생길 수 있다). 월 한도 초과는 다시 해도 같다 */
+      if (res.status === 429 && !/usage limits|monthly/i.test(String(msg))) throw failAgain('AI 사용량이 잠시 몰렸습니다. 1분 뒤 다시 시도해 주세요. (429)', 25000);
+      var srv = 'AI 서버 오류(' + res.status + '): ' + String(msg).slice(0, 180);
+      throw res.status >= 500 ? failAgain(srv, 3000) : new Error(srv);
     }
     try { if (data && data.usage) _recordUsage(body.model, data.usage); } catch (e) {}
     /* ☠️ 2026-09-08 — 글이 상한(max_tokens)에 걸려 잘렸는지 기록한다.
@@ -681,7 +697,7 @@
     return all;
   }
   /* counts: 마커 개수 {before, after, special} — 블로그(마커 있음)일 때만. 없으면 예전처럼 고르게. */
-  async function collectWorkImages(maxN, counts) {
+  async function collectWorkImages(maxN, counts, dim) {
     maxN = maxN || 8;
     var all = photoListWithMarkers(counts);
     /* 호실·종류별 줄을 만들고, 줄 안은 처음 것 → 마지막 것 → 가운데 순서 */
@@ -718,7 +734,7 @@
     var out = [];
     for (var j = 0; j < picks.length; j++) {
       var _u = picks[j].url || await resolveDataUrl(picks[j].px);
-      var im = _u ? await dataUrlToResizedBase64(_u, 1024) : null;
+      var im = _u ? await dataUrlToResizedBase64(_u, dim || 1024) : null;
       if (im) { im.label = picks[j].label; im.marker = picks[j].marker; out.push(im); }
     }
     /* 보내지 못한 마커 — AI 가 내용을 지어내지 않게 따로 알린다 */
@@ -1635,7 +1651,7 @@
       '\n\n※ 글 맨 위에 [추천 제목] 세 개를 먼저 적고, 빈 줄 하나 뒤부터 본문을 써줘.' +
       (markGuide ? '\n\n※ 마커를 빠짐없이, 각 작업을 쓴 문단 사이에 넣어줘.' : '') });
     /* ⚠️ 4000 은 서버(vercel-proxy MAX_TOKENS_CAP)의 상한이다 */
-    var out = await callClaude({ model: getBlogModel(), max_tokens: Math.min(4000, 2200 + 400 * works.length), system: sys.join('\n\n'), messages: [{ role: 'user', content: content }] });
+    var out = await callClaude({ model: getBlogModel(), max_tokens: Math.min(4000, 2200 + 400 * works.length), timeout: POST_TIMEOUT_MS, system: sys.join('\n\n'), messages: [{ role: 'user', content: content }] });
     var cut = ClaudeAI.wasTruncated();
     out = MultiPost.fixMarkers(out, items, markerOf);
     try { rememberRecent(out); } catch (e) {}
@@ -1666,6 +1682,12 @@
     diff: '작업마다 달랐던 점(기기, 상태, 처리)을 중심으로 씁니다.',
     day: '작업한 순서대로 이어서 씁니다.'
   };
+  /* 짧은 글과 업종 확인은 작은 사진으로 충분하다 — 올리는 시간과 AI 사용량을 줄인다. 이미 줄인 사진을 한 번 더 줄인 복사본이다 */
+  var SNS_DIM = 640;
+  async function smallImg(im, dim) {
+    var s = await dataUrlToResizedBase64('data:' + im.media_type + ';base64,' + im.data, dim) || im;
+    return { type: 'image', source: { type: 'base64', media_type: s.media_type, data: s.data } };
+  }
   /* 다시 만들기 — 앞 글과 비슷하게 나오지 않게. 블로그는 최근 글 피하기(recentBlock)가 같은 일을 한다 */
   function prevGuide(t) { return '[다시 쓰는 글]\n- 아래 글이 마음에 들지 않아 새로 씁니다. 첫 문장과 문장 표현을 다르게 쓰고, 사실은 바꾸지 않습니다.\n<앞 글>\n' + String(t).slice(0, 2000) + '\n</앞 글>'; }
   /* job: { works, items, memo, checks, st, picked, prev } → { texts:{ch:글}, cut } */
@@ -1682,17 +1704,17 @@
     if (st && job.picked) sys.push(st + '\n- 사용자가 고른 구조이므로 글의 순서는 이 구조를 따릅니다.');
     sys.push('[출력 형식 — 반드시 지킨다]\n- 플랫폼마다 아래 구분 줄을 쓰고 다음 줄부터 그 글을 씁니다. 구분 줄과 글 외에는 아무것도 쓰지 않습니다.\n' +
       chs.map(function (k) { return '=== ' + k + ' ===\n(' + CHANNELS[k].label + ' 글)'; }).join('\n') +
-      '\n- 플랫폼마다 문장을 새로 씁니다. 같은 문장을 옮겨 쓰지 않습니다.\n- 사진 자리 표시나 추천 제목은 넣지 않습니다.');
+      '\n- 플랫폼마다 문장을 새로 씁니다. 같은 문장을 옮겨 쓰지 않습니다.\n- 사진 자리 표시나 추천 제목은 넣지 않습니다.\n- 업종과 사진은 사용자가 이미 확인했습니다. 되묻거나 의견·안내를 적지 않고 글만 씁니다.');
     if (job.works) {
       /* 작업마다 고르게 8장까지 — 짧은 글이라 12장을 다 볼 필요가 없다 */
       var by = job.works.map(function (w, i) { return job.items.filter(function (x) { return x.w === i; }); }), pick = [];
       for (var q = 0; pick.length < Math.min(8, job.items.length); q++) by.forEach(function (l) { if (l[q] && pick.length < 8) pick.push(l[q]); });
-      pick.forEach(function (x, i) {
-        content.push({ type: 'text', text: '[사진 ' + (i + 1) + '] [작업 ' + (x.w + 1) + '] ' + _KIND_TX[x.kind] });
-        content.push({ type: 'image', source: { type: 'base64', media_type: x.im.media_type, data: x.im.data } });
-      });
+      for (var y = 0; y < pick.length; y++) {
+        content.push({ type: 'text', text: '[사진 ' + (y + 1) + '] [작업 ' + (pick[y].w + 1) + '] ' + _KIND_TX[pick[y].kind] });
+        content.push(await smallImg(pick[y].im, SNS_DIM));
+      }
     } else {
-      (await collectWorkImages(8)).forEach(function (im, i) {
+      (await collectWorkImages(8, null, SNS_DIM)).forEach(function (im, i) {
         if (im.label) content.push({ type: 'text', text: '[사진 ' + (i + 1) + '] ' + im.label });
         content.push({ type: 'image', source: { type: 'base64', media_type: im.media_type, data: im.data } });
       });
@@ -1701,14 +1723,79 @@
       (job.works ? mixMetaText(job.works) : currentWorkMeta().text) +
       (job.checks ? '\n\n[현장 체크]\n' + job.checks : '') + (job.memo ? '\n\n[추가 메모/강조점]\n' + job.memo : '') });
     if (job.prev) sys.push(prevGuide(job.prev));
-    var out = await callClaude({ model: getBlogModel(), max_tokens: Math.min(4000, 1000 + 1200 * chs.length), system: sys.join('\n\n'), messages: [{ role: 'user', content: content }] });
-    return { texts: splitSns(out, chs), cut: ClaudeAI.wasTruncated() };
+    var out = await callClaude({ model: getBlogModel(), max_tokens: Math.min(4000, 1000 + 1200 * chs.length), timeout: POST_TIMEOUT_MS, system: sys.join('\n\n'), messages: [{ role: 'user', content: content }] });
+    var cut = ClaudeAI.wasTruncated(), texts = splitSns(out, chs);
+    if (!Object.keys(texts).length) console.warn('[SNS] 글을 나누지 못했습니다', out);
+    return { texts: texts, cut: cut, raw: String(out || '').replace(/\s+/g, ' ').trim() };
+  }
+  /* ★ 2026-12-24 업종 확인 (사용자 신고: 에어컨 작업에 업종을 세탁기청소로 넣었더니 에어컨 사진을 보고 세탁기 글을 썼다)
+       글을 만들기 전에 사진·작업 정보가 업종과 맞는지 묻는다. 다르면 만들지 않고 알린다.
+       · 글쓰기 요청 안에서 함께 시키지 않는 이유: 블로그와 SNS 가 따로 판단해 한쪽만 통과할 수 있다
+       · 확인에 실패하면(신호 없음 등) 막지 않는다. 한 번 맞다고 나온 작업은 다시 묻지 않는다 */
+  var _indOk = {}, IND_WAIT_MS = 15000;
+  function indKey(job) {
+    var w = job.works ? job.works.map(function (x) { return x.folder || x.id || x.apt; }).join('+')
+      : [typeof currentFolderName !== 'undefined' && currentFolderName, typeof currentWorkId !== 'undefined' && currentWorkId].join('|');
+    return indTokens().ind + '|' + w + '|' + (job.works ? mixMetaText(job.works) : currentWorkMeta().text);
+  }
+  function parseInd(raw, n) {
+    var m = String(raw || '').match(/\{[\s\S]*\}/), r = null;
+    try { r = m && JSON.parse(m[0]); } catch (e) {}
+    if (!r || r.match !== false || !String(r.seen || '').trim()) return null;      // 애매하면 막지 않는다
+    return { seen: String(r.seen).trim().slice(0, 30), work: r.work >= 1 && r.work <= n ? Math.floor(r.work) : 1 };
+  }
+  /* 돌려주는 값: null = 맞음, { seen, work } = 다름 */
+  async function checkIndustry(job) {
+    var ind = indTokens().ind, n = job.works ? job.works.length : 1;
+    if (/^(현장|기본|기타)$/.test(ind.trim())) return null;   // 업종을 정하지 않은 작업
+    var k = indKey(job), content = [], timer = 0;
+    if (_indOk[k]) return null;
+    try {
+      if (job.works) {
+        if (!job.items) job.items = await collectMixImages(job.works);
+        for (var i = 0; i < n; i++) {
+          var two = job.items.filter(function (x) { return x.w === i; }).slice(0, 2);
+          for (var j = 0; j < two.length; j++) content.push({ type: 'text', text: '[작업 ' + (i + 1) + ' 사진]' }, await smallImg(two[j].im, 512));
+        }
+      } else (await collectWorkImages(4, null, 512)).forEach(function (im) {
+        content.push({ type: 'image', source: { type: 'base64', media_type: im.media_type, data: im.data } });
+      });
+      content.push({ type: 'text', text: '[등록된 업종]\n' + ind + '\n\n[작업 정보]\n' + (job.works ? mixMetaText(job.works) : currentWorkMeta().text) + '\n\n이 작업이 등록된 업종과 맞는지 판단해 JSON 하나만 답해줘.' });
+      var late = new Promise(function (res, rej) { timer = setTimeout(function () { rej(new Error('시간 초과')); }, IND_WAIT_MS); });
+      var bad = parseInd(await Promise.race([late, callClaude({ max_tokens: 150, system: [
+        '작업 기록에 업종이 잘못 등록되었는지 확인합니다. 작업한 물건이나 장소가 등록된 업종과 분명히 다를 때만 다르다고 답합니다.',
+        '- 예: 업종은 세탁기 청소인데 사진과 작업 정보가 에어컨이면 다릅니다.',
+        '- 분해한 부품만 보여 무엇인지 확실하지 않거나, 업종이 여러 물건을 포함할 수 있으면(가전 청소, 입주 청소 등) 맞는 것으로 봅니다.',
+        '- 같은 물건이면 청소·설치·수리의 차이는 따지지 않습니다.',
+        '- 현장 이름이나 배경에 함께 찍힌 물건만으로 다르다고 하지 않습니다.',
+        '맞으면 {"match":true}, 다르면 {"match":false,"seen":"실제로 작업한 물건이나 장소(짧은 명사)","work":다른 작업의 번호} 만 출력합니다.'
+      ].join('\n'), messages: [{ role: 'user', content: content }] })]), n);
+      if (!bad) _indOk[k] = 1;
+      return bad;
+    } catch (e) { console.warn('[업종 확인] 건너뜀', e && e.message); return null; }
+    finally { clearTimeout(timer); }
+  }
+  /* 알림. onGo = 「그대로 작성」 (AI 판단이 틀렸을 때) */
+  function showIndWarn(bad, job, onGo) {
+    var ind = indTokens().ind, w = job.works && job.works[bad.work - 1];
+    var ov = overlayShell('<div style="font-size:16px;font-weight:800;margin-bottom:8px;">업종이 잘못 등록된 것 같습니다</div>' +
+      '<div style="font-size:13px;line-height:1.7;margin-bottom:10px;">' + (w ? '작업: <b>' + esc(w.apt || '(작업명 미입력)') + '</b><br>' : '') +
+        '등록된 업종: <b>' + esc(ind) + '</b><br>사진·작업 정보: <b>' + esc(bad.seen) + '</b></div>' +
+      '<div style="font-size:12px;color:var(--mu);line-height:1.6;margin-bottom:14px;">글은 만들지 않았고 횟수도 차감되지 않았습니다. 작업 화면 오른쪽 위에서 업종을 바꾼 뒤 다시 만들어 주세요.</div>' +
+      '<div style="display:flex;gap:8px;"><button class="btn b-blue" id="indClose" style="flex:2;justify-content:center;">확인</button>' +
+      '<button class="btn b-ghost" id="indGo" style="flex:1;justify-content:center;white-space:nowrap;">그대로 작성</button></div>', 862);
+    var close = function () { if (ov.parentNode) ov.parentNode.removeChild(ov); };
+    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+    ov.querySelector('#indClose').onclick = close;
+    ov.querySelector('#indGo').onclick = function () { close(); _indOk[indKey(job)] = 1; onGo(); };
   }
   /* 구분 줄로 나눈다. 플랫폼이 하나인데 구분 줄이 없으면 전체가 그 글이다 */
   function splitSns(out, chs) {
     /* AI 가 구분 줄을 「**=== insta ===**」·「=== 인스타그램 ===」처럼 조금 다르게 쓸 때도 받는다 */
     var KO = { '당근': 'daangn', '인스타': 'insta', '페이스북': 'facebook' };
     var parts = String(out || '').split(/^[ \t*#`]*={2,}[ \t]*(daangn|insta|facebook|당근|인스타|페이스북)[^=\n]*={2,}[ \t*`]*$/mi), t = {};
+    /* 구분 줄 대신 플랫폼 이름만 제목 줄로 쓴 경우 (「## 당근 소식」, 「**[인스타그램]**」) */
+    if (parts.length === 1) parts = parts[0].split(/^[ \t]*(?:[#*<\[【][#*<\[【 \t]*)(daangn|insta|facebook|당근|인스타|페이스북)(?:그램)?(?: ?소식)?(?: ?글)?[ \t]*[\]】>*:]*[ \t]*$/mi);
     for (var i = 1; i < parts.length; i += 2) {
       var k = KO[parts[i]] || parts[i].toLowerCase(), v = (parts[i + 1] || '').trim();
       if (chs.indexOf(k) >= 0 && v && !t[k]) t[k] = v;
@@ -1730,10 +1817,10 @@
     if (job.works && !job.items) job.items = await collectMixImages(job.works);
     if (chs.indexOf('naver') >= 0) run.push((async function () {
       try {
-        if (job.works) res.naver = await generateMixPost(job.works, job.memo, job.st.id, job.items);
+        if (job.works) res.naver = await withRetry(function () { return generateMixPost(job.works, job.memo, job.st.id, job.items); });
         else {
           var o = { st: job.st, picked: job.picked, checks: job.checks };
-          res.naver = { text: await generatePost('naver', job.memo, o), cut: o.cut };
+          res.naver = { text: await withRetry(function () { return generatePost('naver', job.memo, o); }), cut: o.cut };
         }
         if (!String(res.naver.text || '').trim()) throw new Error('빈 응답을 받았습니다');
         pay('naver');
@@ -1742,9 +1829,11 @@
     })());
     if (sns.length) run.push((async function () {
       try {
-        var r = await generateSnsPosts(sns, job), mix = job.works ? MultiPost.toMix(job.works, job.items) : null;
+        var ask = function () { return generateSnsPosts(sns, job); }, r = await withRetry(ask);
+        if (!Object.keys(r.texts).length) r = await withRetry(ask);      // 글 대신 다른 말을 보냈다 — 한 번 더
+        var mix = job.works ? MultiPost.toMix(job.works, job.items) : null;
         sns.forEach(function (k, i) {
-          res[k] = r.texts[k] ? { text: r.texts[k], mix: mix, cut: r.cut && i === sns.length - 1 } : { err: r.cut ? '글이 길어 끝까지 작성되지 않았습니다' : '이 글이 응답에 없습니다' };
+          res[k] = r.texts[k] ? { text: r.texts[k], mix: mix, cut: r.cut && i === sns.length - 1 } : { err: r.cut ? '글이 길어 끝까지 작성되지 않았습니다' : r.raw && !Object.keys(r.texts).length ? 'AI가 글 대신 다른 답을 보냈습니다: 「' + r.raw.slice(0, 120) + '」' : '이 글이 응답에 없습니다' };
         });
         if (Object.keys(r.texts).length) pay('sns');
         sns.forEach(keep);
@@ -1815,7 +1904,7 @@
       ask += '\n\n[사진을 첨부하지 못한 마커 — 이 자리의 사진 내용은 추측해 설명하지 말 것]\n' + images.unseenMarkers.join('\n');
     }
     content.push({ type: 'text', text: ask });
-    var _out = await callClaude({ model: getBlogModel(), max_tokens: 2200, system: sys, messages: [{ role: 'user', content: content }] });
+    var _out = await callClaude({ model: getBlogModel(), max_tokens: 2200, timeout: POST_TIMEOUT_MS, system: sys, messages: [{ role: 'user', content: content }] });
     opts.cut = ClaudeAI.wasTruncated();   // 동시에 도는 요청이 덮기 전에 바로 읽는다
     /* ☠️ 받은 그대로 쓰지 않는다 — 마커를 우리 형식으로 바로잡는다(위 normalizeMarkers 주석).
          여기서 고쳐 두면 편집 상자·복사·PC 링크·참고 화면이 모두 같은 글자를 본다.
@@ -2605,6 +2694,9 @@
          "잘 보이지도 않고 의미도 부정확하다"(사용자). 설명은 버튼 문구로 끝낸다. */
     var _chkLine = (!isQuote && learnCtx && learnCtx.check) ? styleCheckLine(learnCtx.check, chId) : '';
     var _snsOff = 230 + ((_snsMo ? 1 : 0) + (_snsPc ? 1 : 0)) * 54 + (_chkLine ? 26 : 0) + (tabRow(tabs) ? 64 : 0);
+    /* ★ 2026-12-24 네이버가 아닌 글은 본문에 사진 자리가 없어 사진이 하나도 안 보였다(사용자 지적) → 작업 사진을 한 줄로 */
+    var _stripOn = _snsCh && chId !== 'naver' && !!(window.Preview && Preview.strip) && (mix || hasPhotosInWork());
+    if (_stripOn) _snsOff += 92;
     /* 사진으로 볼 수 있는 글인가 — 마커가 있고, 이 작업에 사진이 있어야 뜻이 있다.
        ⚠️ 견적서·문자에는 마커가 없으니 자연히 안 뜬다(버튼을 억지로 숨길 필요 없음). */
     var _pvOn = false;
@@ -2632,6 +2724,7 @@
         '<button class="btn b-ghost" id="aiBlogFix" style="flex:1 1 auto;min-width:0;padding-left:4px;padding-right:4px;white-space:nowrap;justify-content:center;">AI로 고치기</button>' +
         (tabs ? '<button class="btn b-ghost" id="aiBlogRedo" style="flex:1 1 auto;min-width:0;padding-left:4px;padding-right:4px;white-space:nowrap;justify-content:center;">다시 만들기</button>' : '') +
       '</div>' +
+      (_stripOn ? '<div id="aiBlogStrip" style="height:84px;margin-bottom:8px;overflow:hidden;"></div>' : '') +
       '<div id="aiBlogPv" class="post-pv" style="display:none;height:calc(100vh - ' + (_snsOff + 46) + 'px);min-height:180px;"></div>' +
       '<textarea class="cust-memo" id="aiBlogOut" rows="14" style="width:100%;font-size:13px;line-height:1.6;' +
         'height:calc(100vh - ' + (_snsOff + 46) + 'px);min-height:180px;box-sizing:border-box;resize:none;">' + esc(text) + '</textarea>' +
@@ -2647,6 +2740,7 @@
        ☠️ 미리보기는 **화면일 뿐**이다. 복사·공유·저장은 전부 textarea 값을 읽으므로
           마커가 그대로 남는다 — 그게 모바일에서 사진 자리를 알려주는 유일한 표시다.
        ⚠️ 편집으로 돌아올 때마다 다시 그린다. 글을 고치고 나면 사진 자리도 달라진다. */
+    if (_stripOn) Preview.strip().then(function (html) { var b = ov.querySelector('#aiBlogStrip'); if (b) b.innerHTML = html; }).catch(function () {});
     var _pvBtn = ov.querySelector('#aiBlogPvBtn');
     var _pvBox = ov.querySelector('#aiBlogPv');
     var _pvShown = false;
@@ -3021,10 +3115,17 @@
       var _stopBusy1 = (typeof startBusyProgress === 'function') ? startBusyProgress([
         '작업 사진·메모 확인하는 중...', '플랫폼에 맞춰 글 구상하는 중...', '문장 다듬는 중...', '거의 다 됐습니다...'
       ]) : null;
-      var job = { memo: memo, checks: many ? '' : quickChecksText(), paid: {} }, chs = picks.slice(), res = null;
+      var job = { memo: memo, checks: many ? '' : quickChecksText(), paid: {} }, chs = picks.slice(), res = null, bad = null;
       try {
+        if (many) job.works = await MultiPost.loadWorks(sel);
+        bad = await checkIndustry(job);
+        if (bad) {
+          if (_stopBusy1) _stopBusy1();
+          if (typeof hideOverlay === 'function') hideOverlay();
+          showIndWarn(bad, job, function () { var b = document.getElementById('aiBlogGo'); if (b) b.click(); });
+          return;
+        }
         if (many) {
-          job.works = await MultiPost.loadWorks(sel);
           job.st = mixStructOf(_mixSt ? _mixSt.value : 'auto', job.works.every(function (w) { return w.date === job.works[0].date; }));
           job.picked = !!(_mixSt && _mixSt.value !== 'auto');
         } else {

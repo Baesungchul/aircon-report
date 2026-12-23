@@ -302,7 +302,7 @@ const imgs = (h) => (h.match(/<img[^>]*src="([^"]*)"/g) || [])
     must(m, 'naver 채널 설정을 못 찾았습니다 (검사 기준이 낡았습니다)');
     must(/gallery: true/.test(m[1]), '네이버가 아직 공유 시트로 사진을 보냅니다');
     must(/async function saveGallery\(\)/.test(snsSrc), '갤러리 저장 동작이 따로 없습니다');
-    must(/async function shareTextOnly\(chId, text\)/.test(snsSrc), '글만 공유하는 동작이 없습니다');
+    must(/async function shareTextOnly\(chId, text, onDone\)/.test(snsSrc), '글만 공유하는 동작이 없습니다');
     must(!/_Share\(\)\.share\(\{ files: uris[\s\S]{0,400}exportCurrentWorkPhotosToGallery/.test(snsSrc),
          '네이버가 아직 사진을 공유 시트로 보냅니다');
     return '갤러리 저장 + 글만 공유';
@@ -326,7 +326,7 @@ const imgs = (h) => (h.match(/<img[^>]*src="([^"]*)"/g) || [])
     must(btnBlk.indexOf('1️⃣ 갤러리에 저장') < btnBlk.indexOf('2️⃣ 글 복사'), '①② 순서가 뒤바뀌었습니다');
     must(/saveBtn\.textContent = ok \? '✅ 갤러리에 저장했습니다'/.test(snsSrc),
          '저장이 끝난 걸 버튼이 안 알려 줍니다 — ② 로 넘어갈 시점을 모릅니다');
-    must(/if \(saveBtn\) shareTextOnly\(chId, text\)/.test(snsSrc),
+    must(/if \(saveBtn\) shareTextOnly\(chId, text, onDone\)/.test(snsSrc),
          '② 가 사진까지 다시 공유합니다 — 사진은 ① 에서 이미 갤러리로 갔습니다');
     return '① 저장 → ② 공유';
   });

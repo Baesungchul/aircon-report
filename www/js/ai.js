@@ -1850,7 +1850,11 @@
       },
       close: function () { stop(); box.remove(); hideOverlay(); },
       /* 마지막 글이 완료되는 순간 창이 닫히면 「완료」를 볼 수 없다 */
-      end: function () { setProg(100, ''); return new Promise(function (r) { setTimeout(function () { me.close(); r(); }, 900); }); }
+      end: function () {
+        stop(); setProg(100, '');
+        document.getElementById('ovTitle').textContent = '글 작성이 완료되었습니다';
+        return new Promise(function (r) { setTimeout(function () { me.close(); r(); }, 1800); });
+      }
     };
     if (withCheck) me.set('check', 'check');
     chs.forEach(function (k) { me.set(k, withCheck ? 'wait' : 'run'); });
@@ -2681,7 +2685,7 @@
     var steps = openSteps('글을 다시 만드는 중입니다', [it.ch]);
     job.on = steps.set;
     try { r = (await runSnsJob(job, [it.ch]))[it.ch]; } catch (e) { r = { err: (e && e.message) || '알 수 없는 오류' }; }
-    steps.close();
+    if (r.err) steps.close(); else await steps.end();
     if (r.err) { toast('다시 만들지 못했습니다: ' + r.err, 'err'); return false; }
     (tabs.old = tabs.old || []).push(learnPart(it));
     takeResult(it, r);
@@ -2708,7 +2712,7 @@
       var res = {};
       try { res = await runSnsJob(tabs.job, again.map(function (x) { return x.ch; })); }
       catch (e) { again.forEach(function (x) { res[x.ch] = { err: (e && e.message) || '알 수 없는 오류' }; }); }
-      await steps.end();
+      if (again.some(function (x) { return !res[x.ch].err; })) await steps.end(); else steps.close();
       again.forEach(function (x) { takeResult(x, res[x.ch]); });
       gone();
       openTab(tabs, tabs.cur);
@@ -2860,7 +2864,7 @@
     }
     /* 블로그 말투 예시 저장은 blog_learn.js 가 한다 — 사용자가 「반영」을 고른 뒤에만(2026-12-23) */
     // ★ 닫기 = 현재 작업에 자동 저장 (견적서는 일회성이라 제외)
-    /* 복사하거나 올리기를 누른 글은 탭에 ✓ 를 붙인다 */
+    /* 복사했거나 올리기를 실제로 마친 글은 탭에 ✓ 를 붙인다. 올리기 창을 열었다 닫기만 한 것은 아니다 (2026-12-24) */
     function markDone() {
       if (!tabs) return;
       tabs.items[tabs.cur].done = true;
@@ -2936,14 +2940,12 @@
     document.getElementById('aiBlogCopy').onclick = function () { maybeLearnQuote(); doCopy(document.getElementById('aiBlogOut').value); };
     var _snsp = document.getElementById('aiBlogSnsPc');
     if (_snsp) _snsp.onclick = function () {
-      markDone();
-      SnsShare.openPc(chId, document.getElementById('aiBlogOut').value);
+      SnsShare.openPc(chId, document.getElementById('aiBlogOut').value, markDone);
     };
     var _sns = document.getElementById('aiBlogSns');
     if (_sns) _sns.onclick = function () {
       /* 화면에서 고친 내용을 그대로 보낸다 — 원본 text 가 아니라 textarea 값 */
-      markDone();
-      SnsShare.open(chId, document.getElementById('aiBlogOut').value);
+      SnsShare.open(chId, document.getElementById('aiBlogOut').value, markDone);
     };
     document.getElementById('aiBlogCopyPlain').onclick = function () {
       maybeLearnQuote();  // 서식 제거 전, 사용자가 고친 상태를 먼저 학습
@@ -3198,7 +3200,7 @@
         }
         res = await runSnsJob(job, chs);
       } catch (e) { res = null; toast('생성 실패: ' + (e && e.message), 'err'); }
-      if (res) await steps.end(); else steps.close();
+      if (res && chs.some(function (k) { return !res[k].err; })) await steps.end(); else steps.close();
       if (!res) return;
       /* 모두 실패하면 입력한 내용을 잃지 않게 창을 그대로 둔다 */
       if (chs.every(function (k) { return res[k].err; })) { toast('생성 실패: ' + res[chs[0]].err, 'err'); return; }

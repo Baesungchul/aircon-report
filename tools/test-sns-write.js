@@ -48,7 +48,7 @@ const boom = () => { throw new Error('서버 오류'); };
     go(); const r = await p; must(saved.length === 4 && r.insta.pid === 'id_insta');
   });
   await chk('다시 만들기는 1회만 차감하고, 실패하면 보던 글을 둔다', async () => {
-    const c2 = Object.assign(ctx, { CHANNELS: { insta: { label: '인스타그램' } }, openSteps: () => ({ set() {}, close() {} }), toast() {}, styleCheck: () => null, nextAutoStruct: () => ({ id: 'compare' }) });
+    const c2 = Object.assign(ctx, { CHANNELS: { insta: { label: '인스타그램' } }, openSteps: () => ({ set() {}, close() {}, end: async () => {} }), toast() {}, styleCheck: () => null, nextAutoStruct: () => ({ id: 'compare' }) });
     vm.runInContext(cut('  function takeResult(', '  function showFailTab('), c2);
     const tabs = { cur: 0, job: { st: { id: 'steps' }, paid: { sns: 1 } }, items: [{ ch: 'insta', text: '앞 글', pid: 'p1', done: true, ctx: { base: '앞 글' } }] };
     paid = 0; sns = boom; must(await c2.redoTab(tabs) === false && tabs.items[0].text === '앞 글' && tabs.items[0].done && paid === 0);

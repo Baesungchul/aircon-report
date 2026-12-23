@@ -285,7 +285,8 @@
     return '';
   }
 
-  async function shareTextOnly(chId, text) {
+  /* onDone: 공유·저장이 실제로 끝났을 때만 부른다(취소·실패 제외) — 결과 화면의 ✓ 표시용 */
+  async function shareTextOnly(chId, text, onDone) {
     var ch = CH[chId] || CH.naver;
     var okCopy = copyText(text || '');
     /* ☠️ 공유 시트를 열기 전에 깐다 — 시트가 닫힌 뒤 앱에 남아 있어야 참고가 된다 */
@@ -308,6 +309,7 @@
       var _payload = { text: text || '', dialogTitle: ch.label + '에 올리기' };
       if (_ti) _payload.title = _ti;
       await _Share().share(_payload);
+      if (onDone) onDone();
       if (!okCopy) toast('글 복사에 실패했습니다 — 결과 화면에서 다시 복사해주세요', 'err');
       try { window.Review && Review.maybeAskSoon('sns-mobile', 2500); } catch (e) {}
     } catch (e) {
@@ -322,7 +324,7 @@
        모바일 앱은 본문 중간에 사진을 자동으로 못 넣는다 → 사용자가 손으로 끼워 넣어야 하고,
        (사진: 작업 전 1) 같은 마커가 '여기에 어느 사진' 인지 알려주는 유일한 표시다.
        사진 파일명도 01_before, 02_before … 순번이라 마커 번호와 그대로 맞물린다. */
-  async function run(chId, text, list) {
+  async function run(chId, text, list, onDone) {
     var ch = CH[chId] || CH.naver;
     var okCopy = copyText(text || '');
     try {
@@ -337,13 +339,14 @@
         /* 버튼이 ①②로 나뉜 채널은 여기 안 온다(각각 saveGallery / shareTextOnly 를 부른다).
            당근처럼 공유 시트가 없는 채널만 이 갈래로 들어온다. */
         if (typeof hideOverlay === 'function') hideOverlay();
-        await saveGallery();
+        if (await saveGallery() && onDone) onDone();
         return;
       }
       var uris = await stage(list);
       if (typeof hideOverlay === 'function') hideOverlay();
       if (!uris.length) { toast('공유할 사진을 준비하지 못했습니다', 'err'); return; }
       await _Share().share({ files: uris, dialogTitle: ch.label + '에 올리기' });
+      if (onDone) onDone();
       if (!okCopy) toast('사진은 전송했습니다 — 글은 복사되지 않았으니 다시 복사해주세요', 'err');
       /* ★ 2026-08-27 별점 — 글과 사진을 무사히 보낸 직후. 아무것도 묻지 않는다(js/review.js). */
       try { window.Review && Review.maybeAskSoon('sns-mobile', 2500); } catch (e2) {}
@@ -357,7 +360,7 @@
   }
 
   /* ── 안내 + 실행 시트 ── */
-  function open(chId, text) {
+  function open(chId, text, onDone) {
     if (!available()) { toast('이 기능은 앱에서만 쓸 수 있습니다', 'err'); return; }
     /* ★ 2026-08-31 무료 5회 블로그 글쓰기 안에서는 공유도 열어준다 — snsShare 로 분리
          (share 는 팀 참여·일정공유 전용, 이거까지 같이 열리면 안 됨) */
@@ -468,8 +471,8 @@
       var l = ch.gallery ? all : picked();
       close();
       /* ② 는 글만 넘긴다 — 사진은 ① 에서 이미 갤러리로 갔다 */
-      if (saveBtn) shareTextOnly(chId, text);
-      else run(chId, text, l);
+      if (saveBtn) shareTextOnly(chId, text, onDone);
+      else run(chId, text, l, onDone);
     };
   }
 
@@ -642,7 +645,7 @@
   }
 
   /* PC 링크 모드 진입 — 사진 선택 없이 '보이는 순서 전체'를 담는다 */
-  function openPc(chId, text) {
+  function openPc(chId, text, onDone) {
     /* ★ 2026-08-31 무료 5회 블로그 글쓰기 안에서는 PC 링크도 열어준다 — snsShare 로 분리
          (share 는 팀 참여·일정공유 전용, 이거까지 같이 열리면 안 됨) */
     if (window.Subs && !Subs.gateFeature('snsShare', 'PC로 올리기',
@@ -659,6 +662,7 @@
         var res = await makeLink(chId, text, all);
         if (typeof hideOverlay === 'function') hideOverlay();
         showLink(res);
+        if (onDone) onDone();
         try { window.Review && Review.maybeAskSoon('sns-pc', 2500); } catch (e2) {}
       } catch (e) {
         if (typeof hideOverlay === 'function') hideOverlay();

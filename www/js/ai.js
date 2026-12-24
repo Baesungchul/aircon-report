@@ -2382,6 +2382,68 @@
   }
   ClaudeAI.persistPostsToFolder = persistPostsToFolder;
 
+  /* ★ 2026-12-24 합친 글을 함께 쓴 작업에도 저장한다 (사용자 결정)
+       예전에는 글을 만들 때 열려 있던 작업에만 남아, 나머지 작업은 글에 쓰였는지 알 수 없었다.
+       · 글 번호(id)가 같다 → 고치면 모두 바뀌고, 지우면 모두에서 지워진다
+       · 다른 작업의 기록은 글 목록만 바꾼다. 읽지 못하면 쓰지 않는다
+       · _postsQ 한 줄에 세우고, 같은 작업에 쓸 글은 모아서 한 번에 쓴다 */
+  var _shareWait = {};
+  function sharePost(post, gone) {
+    if (!post || !post.mix || !Array.isArray(post.mix.works) || window._borrowedShare) return;
+    var me = (typeof currentFolderName !== 'undefined' && currentFolderName) || '', id = (typeof currentWorkId !== 'undefined' && currentWorkId) || '';
+    var px = JSON.parse(JSON.stringify(post));
+    px.mix.works.forEach(function (w) { if (!w.f && (!w.id || w.id === id)) { w.f = me; w.id = id; } });
+    px.mix.works.forEach(function (w) {
+      if ((w.id && w.id === id) || (w.f && w.f === me) || (!w.f && !w.id)) return;      // 열린 작업은 이미 저장했다
+      var k = w.f + '|' + w.id;
+      if (_shareWait[k]) { _shareWait[k].push({ px: px, gone: gone }); return; }
+      _shareWait[k] = [{ px: px, gone: gone }];
+      _postsQ = _postsQ.then(function () {
+        var list = _shareWait[k];
+        delete _shareWait[k];
+        return writeSharedPosts(w, list);
+      }).catch(function (e) { console.warn('[글작성] 함께 쓴 작업 반영 실패', e && e.message); });
+    });
+  }
+  /* posts 에 반영하고, 바뀐 글만 돌려준다 */
+  function applyShared(posts, list) {
+    var done = [];
+    list.forEach(function (x) {
+      var i = posts.findIndex(function (p) { return p && p.id === x.px.id; });
+      if (x.gone) { if (i >= 0) { posts.splice(i, 1); done.push(x); } return; }
+      if (i < 0) posts.push(x.px);
+      else if (posts[i].text === x.px.text) return;
+      else { posts[i].text = x.px.text; posts[i].at = x.px.at; }
+      done.push(x);
+    });
+    if (posts.length > 50) posts.splice(0, posts.length - 50);
+    return done;
+  }
+  async function writeSharedPosts(ref, list) {
+    if (typeof photoFolderHandle === 'undefined' || !photoFolderHandle || !window.MultiPost) return;
+    var folder = await MultiPost.findFolder(ref);
+    if (!folder) return;
+    if (typeof currentFolderName !== 'undefined' && folder === currentFolderName) {      // 그 사이 사용자가 그 작업을 열었다
+      if (applyShared(workPosts, list).length) { if (typeof sessionAutoSave === 'function') sessionAutoSave(); persistPostsToFolder(); }
+      return;
+    }
+    var dir = await photoFolderHandle.getDirectoryHandle(folder), fh = await dir.getFileHandle('_session.json');
+    var sess = JSON.parse(await (await fh.getFile()).text());
+    if (!sess || !Array.isArray(sess.units)) return;                                      // 온전한 작업 기록일 때만 쓴다
+    if (!Array.isArray(sess.posts)) sess.posts = [];
+    var done = applyShared(sess.posts, list);
+    if (!done.length) return;
+    var wr = await fh.createWritable();
+    await wr.write(new Blob([JSON.stringify(sess, null, 2)], { type: 'application/json' }));
+    await wr.close();
+    done.forEach(function (x) {
+      try {
+        if (!window.CloudPhotoSync) return;
+        if (x.gone) CloudPhotoSync.deleteCloudPost(x.px.id, folder); else CloudPhotoSync.pushPost(x.px, folder);
+      } catch (e) {}
+    });
+  }
+
   // ── 생성된 글을 현재 작업에 저장 (세션 + 폴더 _session.json에 posts로 보존) ──
   function savePostToWork(chId, text, postId, mix) {
     if (typeof workPosts === 'undefined') return null;
@@ -2412,6 +2474,7 @@
         var _p = null;
         for (var k = 0; k < workPosts.length; k++) { if (workPosts[k] && workPosts[k].id === postId) { _p = workPosts[k]; break; } }
         if (_p && window.CloudPhotoSync && CloudPhotoSync.pushPost) CloudPhotoSync.pushPost(_p);
+        sharePost(_p);
       } catch (e2) {}
       return postId;
     } catch (e) { return null; }
@@ -2429,6 +2492,7 @@
   function deletePostFromWork(postId) {
     if (typeof workPosts === 'undefined') return;
     try {
+      var _gone = workPosts.filter(function (x) { return x && x.id === postId; })[0];
       workPosts = workPosts.filter(function (x) { return x && x.id !== postId; });
       if (typeof sessionAutoSave === 'function') sessionAutoSave();
       persistPostsToFolder();   // ★ 삭제도 디스크에 반영(안 하면 다시 열 때 되살아남)
@@ -2438,6 +2502,7 @@
            권한(소유자 또는 작성자 본인)은 Firestore 규칙이 판정 — 거부되면 조용히 넘어간다. */
       try {
         if (window.CloudPhotoSync && CloudPhotoSync.deleteCloudPost) CloudPhotoSync.deleteCloudPost(postId);
+        sharePost(_gone, true);
       } catch (e2) {}
     } catch (e) {}
   }
@@ -3417,7 +3482,8 @@
     ov.querySelectorAll('.aiPostDel').forEach(function (b) {
       b.onclick = function (e) {
         e.stopPropagation();
-        if (!confirm('이 글을 삭제할까요?')) return;
+        var _mx = (workPosts || []).filter(function (x) { return x && x.id === b.getAttribute('data-id') && x.mix && x.mix.works; })[0];
+        if (!confirm('이 글을 삭제할까요?' + (_mx ? '\n함께 쓴 작업 ' + _mx.mix.works.length + '건에서 모두 삭제됩니다.' : ''))) return;
         deletePostFromWork(b.getAttribute('data-id'));
         close();
         openSavedPosts();

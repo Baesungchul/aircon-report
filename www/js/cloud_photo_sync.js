@@ -1653,10 +1653,16 @@ async function _cpsBuildUnitsFromSession(dateDir, sess){
     return hasActiveShare();
   }
 
-  // 글 1건 올리기(생성·수정 공용)
-  CloudPhotoSync.pushPost = async function (post) {
+  // 열려 있지 않은 내 작업의 주소 (합친 글을 함께 쓴 작업에 반영할 때)
+  function _scopeOf(folder) {
+    if (!folder) return CloudPhotoSync.postScope();
+    return loggedIn() ? { ownerUid: myUid(), workId: folder, borrowed: false } : null;
+  }
+
+  // 글 1건 올리기(생성·수정 공용). folder 를 주면 열린 작업이 아니라 그 작업에 올린다
+  CloudPhotoSync.pushPost = async function (post, folder) {
     try {
-      var sc = CloudPhotoSync.postScope();
+      var sc = _scopeOf(folder);
       if (!_postSyncOn(sc) || !post || !post.id) return false;
       var _doc = {
         id: post.id,
@@ -1678,9 +1684,9 @@ async function _cpsBuildUnitsFromSession(dateDir, sess){
 
   /* 글 삭제 = 묘비 남기기.
      권한은 Firestore 규칙이 최종 판정한다(소유자 또는 작성자 본인 — 사진 규칙과 동일). */
-  CloudPhotoSync.deleteCloudPost = async function (postId) {
+  CloudPhotoSync.deleteCloudPost = async function (postId, folder) {
     try {
-      var sc = CloudPhotoSync.postScope();
+      var sc = _scopeOf(folder);
       if (!_postSyncOn(sc) || !postId) return false;
       await _postsCol(sc.ownerUid, sc.workId).doc(safeId(postId)).set({
         id: postId, text: '', deleted: true,

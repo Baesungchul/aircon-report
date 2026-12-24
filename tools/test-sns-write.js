@@ -87,6 +87,14 @@ const boom = () => { throw new Error('서버 오류'); };
     blog = boom; await ctx.runSnsJob({ paid: {}, as: { id: 'b' } }, ['naver']); must(as === null, '실패 뒤에도 풀려야 한다');
     delete ctx.Profiles;
   });
+  await chk('합친 글을 함께 쓴 작업에 반영한다 — 같은 글은 한 번만, 고치면 바뀌고, 지우면 지워진다', () => {
+    vm.runInContext(cut('  function applyShared(', '  async function writeSharedPosts('), ctx);
+    const own = { id: 'own', text: '내 글' }, P = [own], x = (t, g) => [{ px: { id: 'm', text: t, at: 2 }, gone: g }];
+    must(ctx.applyShared(P, x('A')).length === 1 && P.length === 2);
+    must(ctx.applyShared(P, x('A')).length === 0 && P.length === 2, '같은 글이면 쓰지 않는다');
+    ctx.applyShared(P, x('B')); must(P.length === 2 && P[1].text === 'B');
+    ctx.applyShared(P, x('B', true)); must(P.length === 1 && P[0] === own); must(ctx.applyShared(P, x('B', true)).length === 0);
+  });
   await chk('작업 파일에는 글을 차례대로 쓴다', () => must(/_postsQ\.then\(function \(\) \{ return writePostsToFolder/.test(src)));
   await chk('빈 블로그 글은 실패로 보고 차감하지 않는다', async () => {
     paid = 0; blog = () => ' '; const r = await ctx.runSnsJob({ paid: {} }, ['naver']); must(r.naver.err && paid === 0);

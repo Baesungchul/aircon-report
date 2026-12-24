@@ -221,7 +221,7 @@
 
   /* 폴더 이름이 바뀐 작업(작업일 변경 등)을 workId 로 다시 찾는다 */
   async function findFolder(ref) {
-    try {
+    if (ref.f) try {
       var s = (await readSession(ref.f)).sess;
       if (!ref.id || !s.workId || s.workId === ref.id) return ref.f;
     } catch (e) {}
@@ -231,6 +231,13 @@
       var hit = ((idx && idx.works) || []).filter(function (w) { return w && w.workId === ref.id; })[0];
       return hit ? hit.folderName : '';
     } catch (e) { return ''; }
+  }
+  M.findFolder = findFolder;
+  /* 합친 글은 함께 쓴 작업에도 저장된다(ai.js sharePost). 어느 작업에서 열든 '지금 열린 작업' 만 화면의 사진을 쓰고
+     나머지는 폴더에서 읽는다. 폴더 이름이 빈 칸인 것은 글을 만들 때 열려 있던 작업이다. */
+  function isOpenRef(ref) {
+    if (ref.id && curId()) return ref.id === curId();
+    return !ref.f || ref.f === (typeof currentFolderName !== 'undefined' && currentFolderName);
   }
   /* 결과 화면을 열기 전에 부른다. 못 찾은 사진은 p:null 로 자리를 남긴다(번호가 밀리지 않게).
      돌려주는 값 = 못 찾은 사진 수 */
@@ -242,7 +249,7 @@
       var pool = [];
       try {
         if (loaded) pool = flat(loaded[i], i);
-        else if (!mix.works[i].f) pool = flat(openWork(), i);
+        else if (isOpenRef(mix.works[i])) pool = flat(openWork(), i);
         else if (root()) {
           var f = await findFolder(mix.works[i]);
           if (f) pool = flat(await loadFolder(f), i);

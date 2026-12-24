@@ -2490,7 +2490,7 @@ body[data-fs="5"] .cust-card-actions{gap:4px;}
 .sched-bar.visible{display:flex;}
 .sched-bar .btn{flex:1;min-width:0;height:48px;justify-content:center;font-size:15px;}
 .sched-bar .btn svg{width:19px;height:19px;}
-body:has(.sched-bar.visible) .toast{bottom:calc(56px + 64px + 16px + env(safe-area-inset-bottom,0px)) !important;}
+body:has(.sched-bar.visible) .toast{bottom:calc(136px / var(--fs-unzoom, 1) + env(safe-area-inset-bottom,0px)) !important;}
 
 /* ═══ 스케줄(달력) 모드: 달력 상단 고정, 작업 목록만 스크롤 (2026-06-19) ═══ */
 /* 달력+목록 전체가 함께 스크롤 (달력 고정 해제) */

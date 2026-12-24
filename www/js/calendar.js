@@ -951,7 +951,16 @@
             vBase = grid.offsetHeight;
             vLo   = vBase;
             vHi   = _expandedHeight();
-            if (vHi - vLo < 40) { mode = 3; return; }   // 늘릴 여지가 없으면 그냥 둔다
+            /* ★ 2026-12-24 글자를 크게 쓰거나 화면이 작으면 늘릴 높이가 거의 없다(아래 버튼 줄이 자리를 쓴다).
+                 예전엔 그냥 뒀는데, 그러면 아무리 당겨도 '한 달 보기'가 안 열린다
+                 → 손가락을 따라 늘리는 연출만 빼고 바로 펼친다. */
+            if (vHi - vLo < 40) {
+              mode = 3;
+              if (e.cancelable) e.preventDefault();
+              window._calSwipeTs = Date.now();
+              _setExpanded(true, false);
+              return;
+            }
             mode = 4;
           } else return;
         }
@@ -2205,6 +2214,11 @@
   }
   /* 아래에 고정된 것의 높이 = 탭바 56 + 버튼 줄 64 + 여백 12. styles.css 의 .cal-mode padding-bottom 과 같아야 한다 */
   var _BOTTOM = 132;
+  /* 탭바와 버튼 줄도 글자 크기 배율만큼 커진다 → 화면 px 로 잴 때는 배율을 곱한다 */
+  function _bottomPx() {
+    var b = document.getElementById('customerBody');
+    return Math.round(_BOTTOM * Math.max(1, parseFloat(b && b.style.zoom) || 1));
+  }
   function _expandedHeight() {
     var body = document.getElementById('customerBody');
     var grid = document.getElementById('calGrid');
@@ -2212,7 +2226,7 @@
     var br = body.getBoundingClientRect(), gr = grid.getBoundingClientRect();
     var z = _zoomFactor(grid);
     // 하단 고정 탭바가 가리는 만큼(= cal-mode 의 padding-bottom)은 비워 둔다
-    return Math.max(240, Math.round((((br.bottom - _BOTTOM) - gr.top - 6)) / z));
+    return Math.max(240, Math.round((((br.bottom - _bottomPx()) - gr.top - 6)) / z));
   }
   /* ⭐⭐ 2026-08-21 근본 대책 — "계산을 믿지 말고, 그려진 걸 재서 맞춘다".
        왜 이렇게까지 하나: CSS zoom 안에서 좌표를 어느 기준으로 돌려주는지가
@@ -2235,7 +2249,7 @@
       (function step() {
         if (!_expanded || pass++ >= 5) return;   // 배율 측정이 빗나가도 5패스면 확실히 수렴(실측 시뮬레이션)
         var br = body.getBoundingClientRect(), gr = grid.getBoundingClientRect();
-        var allow = (br.bottom - _BOTTOM) - 6;      // 하단 탭바 자리를 비운 '허용 바닥'(화면 px)
+        var allow = (br.bottom - _bottomPx()) - 6;      // 하단 탭바 자리를 비운 '허용 바닥'(화면 px)
         var over  = gr.bottom - allow;         // +면 넘침, -면 남음
         if (Math.abs(over) < 2) return;        // 이미 맞았다
         var z   = _zoomFactor(grid) || 1;
@@ -3785,7 +3799,8 @@
           '<button type="button" id="qwMoreBtn" style="width:100%;background:none;border:none;color:var(--mu);font-size:13px;padding:14px 0 10px;"></button>' +
           '<div id="qwMore" style="display:flex;flex-direction:column;gap:10px;padding-bottom:4px;">' +
               '<div style="display:flex;gap:8px;"><div style="flex:1;min-width:0;"><label style="font-size:12px;color:var(--mu);font-weight:700;">시작 시간</label><input class="cust-inp" id="qwStart" type="time" style="width:100%;margin-top:4px;"></div><div style="flex:1;min-width:0;"><label style="font-size:12px;color:var(--mu);font-weight:700;">종료 시간</label><input class="cust-inp" id="qwEnd" type="time" style="width:100%;margin-top:4px;"></div></div>' +
-              '<div style="display:flex;gap:8px;"><div style="flex:1;min-width:0;"><label style="font-size:12px;color:var(--mu);font-weight:700;">고객명</label><input class="cust-inp" id="qwName" type="text" placeholder="예: 홍길동" style="width:100%;margin-top:4px;"></div><div style="flex:1;min-width:0;"><label style="font-size:12px;color:var(--mu);font-weight:700;">전화번호</label><input class="cust-inp" id="qwPhone" type="text" inputmode="tel" placeholder="010-1234-5678" style="width:100%;margin-top:4px;"></div></div>' +
+              '<div style="display:flex;gap:8px;"><div style="flex:1;min-width:0;"><label style="font-size:12px;color:var(--mu);font-weight:700;">고객명</label><input class="cust-inp" id="qwName" type="text" placeholder="예: 홍길동" style="width:100%;margin-top:4px;"></div></div>' +
+              '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">전화번호</label><input class="cust-inp" id="qwPhone" type="text" inputmode="tel" placeholder="010-1234-5678" style="width:100%;margin-top:4px;"></div>' +
               '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">주소</label><input class="cust-inp" id="qwAddr" type="text" placeholder="주소" style="width:100%;margin-top:4px;"></div>' +
               '<div style="display:flex;gap:8px;"><div style="flex:1;min-width:0;"><label style="font-size:12px;color:var(--mu);font-weight:700;">작업대상</label><input class="cust-inp" id="qwTarget" type="text" placeholder="예: 벽걸이 2대" style="width:100%;margin-top:4px;"></div><div style="flex:1;min-width:0;"><label style="font-size:12px;color:var(--mu);font-weight:700;">가격 (원)</label><input class="cust-inp" id="qwPrice" type="text" inputmode="numeric" placeholder="예: 120000" style="width:100%;margin-top:4px;"></div></div>' +
             (_needWorker ? '' : _workerHtml) +

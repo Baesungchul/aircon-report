@@ -2034,6 +2034,7 @@ async function newWork(presetDate, opts) {
   const prevWorkPostMemo = (typeof workPostMemo !== 'undefined') ? workPostMemo : '';
   const prevWorkEndDate = (typeof currentWorkEndDate !== 'undefined') ? currentWorkEndDate : '';
   const prevDirty = hasChanges;
+  const prevBorrowed = window._borrowedShare || null;   // 공유 작업이면 저장도 그 작업으로 보낸다
   // ★ DOM 값도 캡처 (백그라운드 저장 시 사용)
   const prevApt    = document.getElementById('aptName').value || '';
   const prevDate   = document.getElementById('workDate').value || '';
@@ -2072,7 +2073,7 @@ async function newWork(presetDate, opts) {
 
   // ★ 백그라운드 저장 (UI 차단 없음) - 사용자가 저장 선택했고 변경 있을 때만
   if (photoFolderHandle && prevDirty && !_skipBackgroundSave) {
-    _saveInBackground(prevUnits, prevWorkId, prevFolderName, prevWorkType, prevFacilityCustomer, prevApt, prevDate, prevWorker, prevWorkPosts, prevWorkEndDate, prevWorkPostMemo);
+    _saveInBackground(prevUnits, prevWorkId, prevFolderName, prevWorkType, prevFacilityCustomer, prevApt, prevDate, prevWorker, prevWorkPosts, prevWorkEndDate, prevWorkPostMemo, prevBorrowed);
   } else if (_skipBackgroundSave && prevDirty) {
     console.log('[새작업] 사용자가 저장 안 함 선택 → 백그라운드 저장 스킵');
   }
@@ -2086,7 +2087,7 @@ Object.defineProperty(window, '_isSavingInBackground', {
 });
 
 // 백그라운드 저장 - UI 차단 없이 이전 작업 데이터를 저장
-async function _saveInBackground(prevUnits, prevWorkId, prevFolderName, prevWorkType, prevFacilityCustomer, prevApt, prevDate, prevWorker, prevWorkPosts, prevWorkEndDate, prevWorkPostMemo) {
+async function _saveInBackground(prevUnits, prevWorkId, prevFolderName, prevWorkType, prevFacilityCustomer, prevApt, prevDate, prevWorker, prevWorkPosts, prevWorkEndDate, prevWorkPostMemo, prevBorrowed) {
   _isSavingInBackground = true;
   // ★ 안전 타임아웃 (1.272): 무슨 일이 있어도 12초 후엔 플래그 강제 해제
   //   - saveToFolder가 어떤 이유로든 hang하면 추가/새작업 버튼이 영구 먹통되는 것 방지
@@ -2098,6 +2099,7 @@ async function _saveInBackground(prevUnits, prevWorkId, prevFolderName, prevWork
   }, 12000);
   // 현재 전역 상태 + DOM 값 백업
   const savedUnits = units;
+  const savedBorrowed = window._borrowedShare || null;
   const savedWorkId = currentWorkId;
   const savedFolderName = currentFolderName;
   const savedWorkType = currentWorkType;
@@ -2120,6 +2122,7 @@ async function _saveInBackground(prevUnits, prevWorkId, prevFolderName, prevWork
   try {
     // ★ 전역 상태 + DOM을 이전 작업 값으로 일시 교체
     units = prevUnits;
+    window._borrowedShare = prevBorrowed || null;   // 없으면 상대 작업의 사진이 내 새 폴더로 저장된다
     currentWorkId = prevWorkId;
     currentFolderName = prevFolderName;
     currentWorkType = prevWorkType;
@@ -2146,6 +2149,7 @@ async function _saveInBackground(prevUnits, prevWorkId, prevFolderName, prevWork
   } finally {
     // ★ 현재 작업 상태 + DOM 복원
     units = savedUnits;
+    window._borrowedShare = savedBorrowed;
     currentWorkId = savedWorkId;
     currentFolderName = savedFolderName;
     currentWorkType = savedWorkType;

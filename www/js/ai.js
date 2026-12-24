@@ -2194,7 +2194,7 @@
           window.openQuickWorkAdd(j.date || presetDate || '', j);
           if (_cut) toast('캡처 내용이 길어 일부를 읽지 못했습니다. 빠진 내용이 있는지 확인해 주세요.', 'err');
         } else {
-          toast('일정 추가 화면을 열 수 없습니다', 'err');
+          toast('예약 등록 화면을 열 수 없습니다', 'err');
         }
       } catch (e) {
         if (typeof hideOverlay === 'function') hideOverlay();

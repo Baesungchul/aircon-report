@@ -278,6 +278,15 @@ async function saveToFolder(opts) {
           }
         }
       } catch (e) { console.warn('[저장] 공유 작업 정보 반영 실패', e); }
+      /* ☠️ 2026-12-24 saveBorrowedPhotos 는 올리지 못한 사진을 조용히 건너뛴다(통신 끊김·로그인 풀림·이미 올리는 중).
+           그걸 '저장 완료' 로 처리하면 다른 작업으로 넘어가는 순간 그 사진이 사라진다.
+           → 남은 사진이 있으면 저장하지 않은 상태로 두고 알린다. 다시 저장하면 남은 것만 올라간다. */
+      const _left = units.reduce((s, u) => s + [].concat(u.before || [], u.after || [], ...(u.specials || []).map(x => x.photos || []))
+        .filter(p => p && p.dataUrl && !p.savedToFolder && !p._cloudUploaded && !p._borrowedIncoming).length, 0);
+      if (_left) {
+        showToast(`사진 ${_left}장을 공유 작업에 올리지 못했습니다. 통신 상태를 확인하고 다시 저장해 주세요`, 'err');
+        return { skipped: true, reason: 'borrowed_upload_incomplete', left: _left };
+      }
       if (typeof quickSnapshot === 'function') _lastSaveSnapshot = quickSnapshot();
       _dataDirty = false;
       if (!isSilent) {

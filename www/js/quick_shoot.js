@@ -58,6 +58,44 @@
     return true;
   }
 
+  function openedIs(x) {
+    return units.length > 0 && (x.shared
+      ? (typeof currentWorkId !== 'undefined' && String(currentWorkId) === String(x.it.data.workId))
+      : (typeof currentFolderName !== 'undefined' && currentFolderName === x.folder));
+  }
+
+  /* 다른 작업으로 넘어가기 전에, 열려 있는 작업의 저장하지 않은 내용을 먼저 저장한다. 넘어가면 안 되면 false.
+     ☠️ 공유 작업은 열리는 순간 화면을 통째로 바꾸고 아무것도 묻지 않는다 → 여기서 막지 않으면 찍은 사진이 사라진다.
+     ☠️ 뒤에서 저장하지 않고 다 저장한 뒤에 넘어간다 — 그래야 공유 작업 사진이 원래 작업으로 올라간다. */
+  async function settle() {
+    if (!await waitSaved()) return false;
+    if (!units.length || !photoFolderHandle) return true;
+    var changed = quickSnapshot() !== _lastSaveSnapshot, bs = !!window._borrowedShare;
+    if (!changed && !_dataDirty) return true;
+    var n = units.reduce(function (s, u) { return s + u.before.length + u.after.length + (u.specials || []).reduce(function (a, p) { return a + (p.photos || []).length; }, 0); }, 0);
+    var u0 = units[0], c = u0.customer || {};
+    /* 「사진 찍기」로 만들고 아무것도 넣지 않은 작업은 남기지 않는다 */
+    if (!currentFolderName && !bs && !n && units.length === 1 && Q.isAuto(aptEl().value) && !(u0.specials || []).length &&
+        !Object.keys(c).some(function (k) { return c[k]; })) {
+      _lastSaveSnapshot = quickSnapshot(); _dataDirty = false;
+      return true;
+    }
+    if (changed && !confirm('저장하지 않은 작업이 있습니다.\n\n' + (aptEl().value || u0.name) + ' (사진 ' + n + '장)\n\n[확인] 저장하고 진행\n[취소] 돌아가기')) return false;
+    if (typeof showOverlay === 'function') showOverlay('저장하는 중입니다');
+    var r = null;
+    try {
+      var job = saveToFolder({ auto: true, force: true, silent: true });
+      /* 공유 작업은 통신이 끊기면 올리기가 돌아오지 않는다 → 시간을 정해 두고, 넘으면 이동하지 않는다 */
+      r = bs ? await Promise.race([job, sleep(20000 + n * 5000).then(function () { return { skipped: true }; })]) : await job;
+    } catch (e) { console.warn('[사진 찍기] 저장 실패', e); r = { skipped: true }; }
+    if (typeof hideOverlay === 'function') hideOverlay();
+    if ((r && r.skipped) || quickSnapshot() !== _lastSaveSnapshot) {
+      if (!(r && r.left)) toast('저장하지 못해 이동하지 않았습니다. 저장을 눌러 확인해 주세요', 'err');
+      return false;
+    }
+    return true;
+  }
+
   function shootUnit(u) {
     if (typeof switchTab === 'function') switchTab('work');
     if (typeof openInAppCamera !== 'function') return;
@@ -72,7 +110,7 @@
   }
 
   async function fresh(used) {
-    if (!await waitSaved()) return;
+    if (!await settle()) return;
     if (typeof switchTab === 'function') switchTab('work');
     await newWork(today(), { quick: true });
     /* 이전 작업을 뒤에서 저장하는 동안은 units 에 이전 작업이 들어 있다 → 끝난 뒤에 판단한다.
@@ -89,38 +127,39 @@
   }
 
   async function openThen(x) {
-    if (!x.shared && typeof currentFolderName !== 'undefined' && currentFolderName === x.folder && units.length) { shootCurrent(); return; }
     if (!await waitSaved()) return;
+    if (openedIs(x)) { shootCurrent(); return; }      // 이미 열려 있으면 다시 열지 않는다(저장 안 한 사진이 사라진다)
+    if (!await settle()) return;
     await window.__calOpenItem(x.it);
     if (!await waitSaved()) return;
-    var ok = x.shared
-      ? (typeof currentWorkId !== 'undefined' && String(currentWorkId) === String(x.it.data.workId))
-      : (typeof currentFolderName !== 'undefined' && currentFolderName === x.folder);
-    if (ok && units.length) shootCurrent();
+    if (openedIs(x)) shootCurrent();
   }
 
   Q.start = async function () {
     if (busy) return;
-    if (typeof photoFolderHandle === 'undefined' || !photoFolderHandle) { toast('저장 폴더를 준비하지 못했습니다. 잠시 후 다시 눌러 주세요', 'err'); return; }
     busy = true;
+    var wait = setTimeout(function () { wait = 0; if (typeof showOverlay === 'function') showOverlay('오늘 작업을 확인하는 중입니다'); }, 300);
+    var ready = function () { if (wait) clearTimeout(wait); else if (typeof hideOverlay === 'function') hideOverlay(); wait = 1; };
     try {
+      for (var i = 0; i < 30 && !photoFolderHandle; i++) await sleep(100);      // 앱을 켠 직후에는 폴더 연결을 잠깐 기다린다
       var act = document.querySelector('.tab-item.active'), onWork = !!(act && act.dataset.tab === 'work');
       var list = [];
       try { list = await window.__calTodayWorks(); } catch (e) { console.warn('[사진 찍기] 오늘 작업 읽기 실패', e && e.message); }
+      ready();
       var folder = (typeof currentFolderName !== 'undefined' && currentFolderName) || '';
       var used = list.map(function (x) { return x.title; });
       var opts = list.map(function (x) {
         return { t: x.title, d: [x.time, x.sub, x.photos ? '사진 ' + x.photos + '장' : '사진 없음'].filter(Boolean).join(' · '), on: function () { run(function () { return openThen(x); }); } };
       });
       /* 아직 저장하지 않은 작업이나, 작업 화면에서 보고 있던 작업도 고를 수 있게 한다 */
-      if (units.length && !list.some(function (x) { return !x.shared && x.folder === folder; }) && (onWork || !folder)) {
+      if (units.length && !list.some(openedIs) && (onWork || !folder)) {
         used.push(aptEl().value);
         opts.unshift({ t: aptEl().value || units[0].name, d: '지금 열려 있는 작업', on: function () { run(async function () { if (await waitSaved()) shootCurrent(); }); } });
       }
       if (!opts.length) { await fresh(used); return; }
       opts.push({ t: list.length ? '예약에 없는 작업' : '새 작업', d: '새로 만들고 바로 촬영합니다', main: true, on: function () { run(function () { return fresh(used); }); } });
       choose('어느 작업인가요?', opts);
-    } finally { busy = false; }
+    } finally { if (wait !== 1) ready(); busy = false; }
   };
   async function run(fn) {
     if (busy) return;

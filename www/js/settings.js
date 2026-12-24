@@ -166,7 +166,7 @@ function applyFontSize(idx) {
   //   걸어 저장버튼(푸터)이 화면 밖으로 밀리지 않게 한다. 탭바(.tabbar)도 동일 배율이라
   //   본문 하단여백과 비율이 유지되어 가림이 없다. (2026-07-29 일괄 적용 확장)
   const _z = (value / 15).toFixed(3);
-  const _FS_ZOOM_SEL = ['.hdr', '.main', '.tabbar',
+  const _FS_ZOOM_SEL = ['.hdr', '.main', '.tabbar', '.sched-bar',
     '.co-body', '.dlg-body', '.sl-body', '.rd-body', '.ob-content'];
   _FS_ZOOM_SEL.forEach(sel => {
     document.querySelectorAll(sel).forEach(el => { el.style.zoom = _z; });

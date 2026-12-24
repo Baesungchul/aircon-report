@@ -20,12 +20,21 @@ chk('자동 이름만 자동 이름으로 본다', () => {
 });
 chk('고른 작업이 열렸는지 확인한 뒤에만 카메라를 연다', () => {
   const f = src.slice(src.indexOf('async function openThen'), src.indexOf('Q.start ='));
-  must(/currentFolderName === x\.folder/.test(f) && /if \(ok && units\.length\) shootCurrent/.test(f));
-  must((f.match(/await waitSaved\(\)/g) || []).length === 2, '뒤에서 도는 저장을 기다리지 않습니다');
+  must(/__calOpenItem[\s\S]*await waitSaved\(\)[\s\S]*if \(openedIs\(x\)\) shootCurrent/.test(f));
+  must(f.indexOf('if (openedIs(x)) { shootCurrent()') < f.indexOf('await settle()') && f.indexOf('await settle()') < f.indexOf('__calOpenItem'), '저장 안 한 사진을 지키지 않습니다');
 });
 chk('이전 작업을 저장하는 동안에는 새 작업에 호수를 넣지 않는다', () => {
   const f = src.slice(src.indexOf('async function fresh'), src.indexOf('async function openThen'));
   must(f.lastIndexOf('await waitSaved()') > f.indexOf('await newWork(') && f.lastIndexOf('await waitSaved()') < f.indexOf('addUnit('));
+});
+chk('새 작업으로 넘어갈 때도 먼저 저장하고, 공유 작업은 그 작업으로 저장한다', () => {
+  const f = src.slice(src.indexOf('async function fresh'), src.indexOf('async function openThen'));
+  must(f.indexOf('await settle()') > 0 && f.indexOf('await settle()') < f.indexOf('await newWork('));
+  must(/window\._borrowedShare = prevBorrowed/.test(rd('js/events.js')), '상대 작업 사진이 내 폴더로 저장됩니다');
+});
+chk('공유 작업에 올리지 못한 사진이 있으면 저장 완료로 처리하지 않는다', () => {
+  const d = rd('js/dialogs.js'), a = d.indexOf('borrowed_upload_incomplete'), b = d.indexOf('_lastSaveSnapshot = quickSnapshot()', d.indexOf('saveBorrowedPhotos(units)'));
+  must(a > 0 && a < b);
 });
 chk('이어 찍기 중 작업이 바뀌면 사진을 넣지 않는다', () => {
   must(/curUnit\(\) !== ctx\.unit/.test(cam) && /findU\(_m\.uid\) === _m\.unit/.test(cam));

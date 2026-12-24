@@ -112,7 +112,7 @@ async function handleSaveClick() {
     }
   }
   if (!_wkReq || !(_wkReq.value || '').trim()) {
-    showToast('작업자를 선택해주세요', 'err');
+    showToast('담당자를 입력해 주세요', 'err');
     try { _wkReq && _wkReq.focus(); } catch (e) {}
     return;
   }
@@ -1453,30 +1453,43 @@ async function _restoreFromDataInner(data, dateDir) {
   currentFolderName = dateDir ? dateDir.name : null;
   console.log('[folderName] 현재 작업 폴더:', currentFolderName || '(없음 - 새 폴더 생성됨)');
 
+  /* ☠️ 2026-12-24 달력·검색에서 연 항목에는 workType·facilityCustomer 가 최상위에 없다(session 안에만 있다).
+       그대로 두면 공용시설 작업의 전화번호·주소·가격·시간이 빈 칸으로 열리고, 저장하는 순간
+       _session.json 에서도 지워진다. → 디스크의 _session.json 을 먼저 보고, 없으면 data.session 을 본다. */
+  let _wt = data.workType, _fc = data.facilityCustomer;
+  if (!_wt || !_fc) {
+    let _ss = null;
+    if (dateDir) {
+      try { _ss = JSON.parse(await (await (await dateDir.getFileHandle('_session.json')).getFile()).text()); } catch (e) {}
+    }
+    _ss = _ss || data.session || {};
+    _wt = _wt || _ss.workType;
+    _fc = _fc || _ss.facilityCustomer || null;
+  }
   // ★ workType 복원 (없으면 기본 가정용)
-  currentWorkType = data.workType || 'household';
+  currentWorkType = _wt || 'household';
   // ★ 방어 보정: 저장본에 workType이 없거나 잘못된 경우 데이터로 추론
   //   - 호수가 2개 이상이면 가정용(=1호수)일 수 없음 → 공용시설
   //   - facilityCustomer에 값이 있으면 공용시설로 저장된 작업
   //   (구버전/누락 저장본이 가정용으로 잘못 열려 "1호수만" 알림이 뜨던 문제 해결)
   if (currentWorkType !== 'facility') {
-    const fc = data.facilityCustomer;
+    const fc = _fc;
     const fcHasData = !!(fc && (fc.phone || fc.contact || fc.address || fc.memo || fc.price || fc.startTime || fc.endTime));
     if ((data.units && data.units.length > 1) || fcHasData) {
       currentWorkType = 'facility';
       console.log('[workType] 데이터 추론 → 공용시설로 보정 (호수 ' + ((data.units||[]).length) + '개)');
     }
   }
-  if (currentWorkType === 'facility' && data.facilityCustomer) {
+  if (currentWorkType === 'facility' && _fc) {
     facilityCustomer = {
-      phone: data.facilityCustomer.phone || '',
-      contact: data.facilityCustomer.contact || '',
-      address: data.facilityCustomer.address || '',
-      memo: data.facilityCustomer.memo || '',
-      workTarget: data.facilityCustomer.workTarget || '',
-      price: data.facilityCustomer.price || '',
-      startTime: data.facilityCustomer.startTime || '',
-      endTime: data.facilityCustomer.endTime || ''
+      phone: _fc.phone || '',
+      contact: _fc.contact || '',
+      address: _fc.address || '',
+      memo: _fc.memo || '',
+      workTarget: _fc.workTarget || '',
+      price: _fc.price || '',
+      startTime: _fc.startTime || '',
+      endTime: _fc.endTime || ''
     };
   } else {
     facilityCustomer = { phone: '', contact: '', address: '', memo: '', price: '', startTime: '', endTime: '' };

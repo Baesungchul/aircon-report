@@ -55,6 +55,7 @@
         setActive('work');
         return;
       }
+      if (window.QuickShoot && QuickShoot.askName(() => switchTab('report'))) return;   // 자동 이름이면 작업명을 한 번 묻는다
       closeAllPanels();
       if (typeof buildAndPreview === 'function') buildAndPreview();
       setActive('report');
@@ -69,36 +70,20 @@
   }
   window.switchTab = switchTab;
 
-  // FAB 새작업 버튼 표시/숨김
+  // 스케줄 아래 버튼 2개 · 작업 화면 글작성 ＋ 표시/숨김
   function updateFab(tabName) {
-    const fab = document.getElementById('fabNewWork');
-    if (fab) fab.classList.toggle('visible', tabName === 'records');
+    const bar = document.getElementById('schedBar');
+    if (bar) bar.classList.toggle('visible', tabName === 'records');
     const fabW = document.getElementById('fabWriteWork');
     if (fabW) fabW.classList.toggle('visible', tabName === 'work');
   }
 
   function bindFab() {
-    const fab = document.getElementById('fabNewWork');
-    if (!fab) return;
-    fab.addEventListener('click', () => {
-      /* ⭐ 2026-08-22 도입 → 2026-08-31 되돌림(사용자 요청): 펼친 동안에도 ＋는 항상
-         '새 작업'이다 — 접기는 날짜 탭·하드웨어 뒤로가기·목록 바닥에서 위로 밀기로 한다.
-         (겉모습 쪽은 calendar.js _syncFab 가 같이 되돌렸다) */
-      const presetDate = window._calSelectedDate || null;
-      // ★ 추가 메뉴(작업 추가 / 일정 추가) - calendar.js 제공
-      if (typeof window.openCalendarAddMenu === 'function') {
-        window.openCalendarAddMenu(presetDate);
-        return;
-      }
-      // 폴백: 기록 모달 닫고 새 작업 시작
-      try { if (typeof closeCustomerModal === 'function') closeCustomerModal(); } catch(e) {}
-      if (typeof newWork === 'function') {
-        newWork(presetDate);
-      } else {
-        const btnNew = document.getElementById('btnNew');
-        if (btnNew) btnNew.click();
-      }
-    });
+    const on = (id, fn) => { const b = document.getElementById(id); if (b) b.addEventListener('click', fn); };
+    on('schedShoot', () => { if (window.QuickShoot) QuickShoot.start(); });
+    on('schedBook', () => { if (window.openQuickWorkAdd) openQuickWorkAdd(window._calSelectedDate || ''); });   // 고른 날짜로 등록
+    on('calSearchBtn', () => { if (window.openCalendarSearch) openCalendarSearch(); });
+    on('calRemindBtn', () => { if (window.openReminderEdit) openReminderEdit(window._calSelectedDate || null); });
     const fabW = document.getElementById('fabWriteWork');
     if (fabW) fabW.addEventListener('click', () => {
       if (typeof window.openWriteMenu === 'function') window.openWriteMenu();

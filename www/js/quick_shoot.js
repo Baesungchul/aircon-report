@@ -1,0 +1,178 @@
+/* ═══════════════════════════════════════════════════════════
+   사진부터 찍기 (2026-12-24 사용자 결정)
+   ----------------------------------------------------------------
+   「사진 찍기」 하나로 카메라까지 간다. 입력할 것은 없고, 이름은 나중에 고친다.
+     오늘 작업이 있으면  → 어느 작업인지 고른다
+     없으면             → 「12월 24일 작업」 으로 새로 만들고 바로 카메라
+   ☠️ 사진이 다른 작업에 섞이지 않게 지키는 것
+     · 이전 작업을 뒤에서 저장하는 동안(_isSavingInBackground)은 전역 units 가 잠깐 이전 작업으로
+       바뀐다. 그때 찍으면 사진이 이전 작업에 들어간다 → 저장이 끝날 때까지 기다린다.
+     · 고른 작업이 정말 열렸는지 폴더 이름으로 확인한 뒤에만 카메라를 연다.
+   작업 기록의 모양은 바꾸지 않는다. 자동 이름인지는 이름의 모양으로만 판단한다.
+   ═══════════════════════════════════════════════════════════ */
+(function () {
+  'use strict';
+  var Q = window.QuickShoot = {};
+  var AUTO = /^\d{1,2}월 \d{1,2}일 작업( \d+)?$/, OK_LS = 'ac_autoname_ok', busy = false;
+
+  function toast(m, k) { if (typeof showToast === 'function') showToast(m, k); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function aptEl() { return document.getElementById('aptName'); }
+  function today() { return (typeof kstDateStr === 'function') ? kstDateStr() : new Date().toISOString().slice(0, 10); }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  Q.isAuto = function (s) { return AUTO.test(String(s || '').trim()); };
+  /* used: 오늘 작업 이름들 — 같은 이름이 있으면 뒤에 번호를 붙인다 */
+  Q.autoName = function (ymd, used) {
+    var p = String(ymd).split('-'), base = (+p[1]) + '월 ' + (+p[2]) + '일 작업', n = 1, name = base;
+    while ((used || []).indexOf(name) >= 0) name = base + ' ' + (++n);
+    return name;
+  };
+
+  /* list: [{ t, d, on }] */
+  function choose(title, list) {
+    var ov = document.createElement('div');
+    ov.className = 'ov-lock';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:1700;display:flex;align-items:center;justify-content:center;padding:16px;';
+    ov.innerHTML = '<div style="background:var(--sf);border-radius:14px;padding:18px;max-width:460px;width:100%;max-height:calc(100vh - 60px);overflow-y:auto;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:800;margin-bottom:12px;"><span>' + title + '</span>' +
+        '<button type="button" id="qsClose" aria-label="닫기" style="width:40px;height:40px;margin:-8px -10px -8px 0;background:none;border:none;color:var(--mu);font-size:22px;">×</button></div>' +
+      list.map(function (x, i) {
+        return '<button type="button" class="btn b-ghost qsGo" data-i="' + i + '" style="width:100%;min-height:52px;margin-bottom:8px;display:block;text-align:left;white-space:normal;' + (x.main ? 'color:var(--ac);' : '') + '">' + esc(x.t) +
+          (x.d ? '<span style="display:block;font-size:12px;font-weight:500;color:var(--mu);margin-top:2px;">' + esc(x.d) + '</span>' : '') + '</button>';
+      }).join('') + '</div>';
+    document.body.appendChild(ov);
+    var close = function () { if (ov.parentNode) ov.parentNode.removeChild(ov); };
+    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+    ov.querySelector('#qsClose').onclick = close;
+    ov.querySelectorAll('.qsGo').forEach(function (b) { b.onclick = function () { close(); list[+b.getAttribute('data-i')].on(); }; });
+  }
+
+  /* 뒤에서 도는 저장이 끝날 때까지 기다린다. 끝나지 않으면 false
+     (events.js 가 12초 뒤 표시를 강제로 끄므로 그 전에 포기한다 — 그때는 아직 이전 작업이 들어 있다) */
+  async function waitSaved() {
+    if (!window._isSavingInBackground && !window._workLoading) return true;
+    if (typeof showOverlay === 'function') showOverlay('이전 작업을 저장하는 중입니다');
+    for (var i = 0; i < 110 && (window._isSavingInBackground || window._workLoading); i++) await sleep(100);
+    if (typeof hideOverlay === 'function') hideOverlay();
+    if (window._isSavingInBackground || window._workLoading) { toast('저장이 끝나지 않았습니다. 잠시 후 다시 눌러 주세요', 'err'); return false; }
+    return true;
+  }
+
+  function shootUnit(u) {
+    if (typeof switchTab === 'function') switchTab('work');
+    if (typeof openInAppCamera !== 'function') return;
+    openInAppCamera(u.id, (u.before || []).length ? 'after' : 'before', null, { multi: true, title: (aptEl() || {}).value || u.name });
+  }
+  function shootCurrent() {
+    if (!units.length) return;
+    if (units.length === 1) { shootUnit(units[0]); return; }
+    choose('어느 호수인가요?', units.map(function (u) {
+      return { t: u.name, d: '작업 전 ' + u.before.length + '장 · 작업 후 ' + u.after.length + '장', on: function () { shootUnit(u); } };
+    }));
+  }
+
+  async function fresh(used) {
+    if (!await waitSaved()) return;
+    if (typeof switchTab === 'function') switchTab('work');
+    await newWork(today(), { quick: true });
+    /* 이전 작업을 뒤에서 저장하는 동안은 units 에 이전 작업이 들어 있다 → 끝난 뒤에 판단한다.
+       저장이 돌지 않는데 units 가 남아 있으면 사용자가 취소한 것이다. */
+    if (units.length && !window._isSavingInBackground) return;
+    if (!await waitSaved()) return;
+    if (units.length) { toast('이전 작업을 정리하는 중입니다. 잠시 후 다시 눌러 주세요', 'err'); return; }
+    var name = Q.autoName(today(), used);
+    aptEl().value = name;
+    try { if (window.WorkerCombo) { WorkerCombo.autofillIfEmpty(); WorkerCombo.refresh(); } } catch (e) {}
+    try { var w = document.getElementById('workerName'); if (w && !w.value.trim() && window.WorkerCombo) w.value = WorkerCombo.defaultName() || ''; } catch (e) {}
+    addUnit(name);
+    shootCurrent();
+  }
+
+  async function openThen(x) {
+    if (!x.shared && typeof currentFolderName !== 'undefined' && currentFolderName === x.folder && units.length) { shootCurrent(); return; }
+    if (!await waitSaved()) return;
+    await window.__calOpenItem(x.it);
+    if (!await waitSaved()) return;
+    var ok = x.shared
+      ? (typeof currentWorkId !== 'undefined' && String(currentWorkId) === String(x.it.data.workId))
+      : (typeof currentFolderName !== 'undefined' && currentFolderName === x.folder);
+    if (ok && units.length) shootCurrent();
+  }
+
+  Q.start = async function () {
+    if (busy) return;
+    if (typeof photoFolderHandle === 'undefined' || !photoFolderHandle) { toast('저장 폴더를 준비하지 못했습니다. 잠시 후 다시 눌러 주세요', 'err'); return; }
+    busy = true;
+    try {
+      var act = document.querySelector('.tab-item.active'), onWork = !!(act && act.dataset.tab === 'work');
+      var list = [];
+      try { list = await window.__calTodayWorks(); } catch (e) { console.warn('[사진 찍기] 오늘 작업 읽기 실패', e && e.message); }
+      var folder = (typeof currentFolderName !== 'undefined' && currentFolderName) || '';
+      var used = list.map(function (x) { return x.title; });
+      var opts = list.map(function (x) {
+        return { t: x.title, d: [x.time, x.sub, x.photos ? '사진 ' + x.photos + '장' : '사진 없음'].filter(Boolean).join(' · '), on: function () { run(function () { return openThen(x); }); } };
+      });
+      /* 아직 저장하지 않은 작업이나, 작업 화면에서 보고 있던 작업도 고를 수 있게 한다 */
+      if (units.length && !list.some(function (x) { return !x.shared && x.folder === folder; }) && (onWork || !folder)) {
+        used.push(aptEl().value);
+        opts.unshift({ t: aptEl().value || units[0].name, d: '지금 열려 있는 작업', on: function () { run(async function () { if (await waitSaved()) shootCurrent(); }); } });
+      }
+      if (!opts.length) { await fresh(used); return; }
+      opts.push({ t: list.length ? '예약에 없는 작업' : '새 작업', d: '새로 만들고 바로 촬영합니다', main: true, on: function () { run(function () { return fresh(used); }); } });
+      choose('어느 작업인가요?', opts);
+    } finally { busy = false; }
+  };
+  async function run(fn) {
+    if (busy) return;
+    busy = true;
+    try { await fn(); } catch (e) { console.warn('[사진 찍기]', e); toast('카메라를 열지 못했습니다: ' + ((e && e.message) || ''), 'err'); }
+    finally { busy = false; }
+  }
+
+  /* ── 작업명 ── 자동 이름을 고치면, 같은 이름으로 만든 호수도 함께 바꾼다(보고서에 호수 이름이 나온다) */
+  function syncUnitName() {
+    var v = (aptEl().value || '').trim();
+    if (!v || units.length !== 1 || !Q.isAuto(units[0].name) || units[0].name === v) return;
+    var u = units[0];
+    if (typeof getWorkNumberForUnit === 'function') getWorkNumberForUnit(u);      // 사진 폴더 번호를 먼저 고정한다(events.js startEdit 과 같은 순서)
+    u.name = v;
+    if (typeof rebuildWorkNumbers === 'function') rebuildWorkNumbers();
+    if (typeof renderAll === 'function') renderAll();
+    if (typeof sessionAutoSave === 'function') sessionAutoSave();
+  }
+  document.addEventListener('change', function (e) { if (e.target && e.target.id === 'aptName') { try { syncUnitName(); } catch (x) {} } });
+
+  function okList() { try { return JSON.parse(localStorage.getItem(OK_LS) || '[]'); } catch (e) { return []; } }
+  /* 보고서·글을 만들기 전에 부른다. 자동 이름이면 한 번 묻고 true 를 돌려준다(답한 뒤 next 를 부른다) */
+  Q.askName = function (next) {
+    if (!units.length || !Q.isAuto(aptEl().value) || window._borrowedShare) return false;
+    if (typeof ensureWorkId === 'function') ensureWorkId();
+    /* 작업 번호(currentWorkId)는 달력에서 다시 열면 바뀐다 → 폴더 이름도 함께 기억한다 */
+    var ids = [currentWorkId, (typeof currentFolderName !== 'undefined' && currentFolderName) || ''].filter(Boolean);
+    if (okList().some(function (x) { return ids.indexOf(x) >= 0; })) return false;
+    var ov = document.createElement('div');
+    ov.className = 'ov-lock';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:1700;display:flex;align-items:flex-start;justify-content:center;padding:80px 16px 16px;';
+    ov.innerHTML = '<div style="background:var(--sf);border-radius:14px;padding:18px;max-width:460px;width:100%;">' +
+      '<div style="font-size:16px;font-weight:800;margin-bottom:12px;">작업명을 입력해 주세요</div>' +
+      '<input class="cust-inp" id="qnName" type="text" placeholder="예: 행복아파트 101동" style="width:100%;margin-bottom:12px;">' +
+      '<div style="display:flex;gap:8px;"><button type="button" class="btn b-ghost" id="qnCancel" style="flex:1;justify-content:center;">그대로 사용</button>' +
+      '<button type="button" class="btn b-blue" id="qnOk" style="flex:1;justify-content:center;">확인</button></div></div>';
+    document.body.appendChild(ov);
+    var close = function () { if (ov.parentNode) ov.parentNode.removeChild(ov); };
+    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+    ov.querySelector('#qnCancel').onclick = function () {
+      try { localStorage.setItem(OK_LS, JSON.stringify(okList().concat(ids).slice(-200))); } catch (e) {}
+      close(); next();
+    };
+    ov.querySelector('#qnOk').onclick = function () {
+      var v = ov.querySelector('#qnName').value.trim();
+      if (!v) { toast('작업명을 입력해 주세요', 'err'); return; }
+      aptEl().value = v;
+      aptEl().dispatchEvent(new Event('input', { bubbles: true }));
+      aptEl().dispatchEvent(new Event('change', { bubbles: true }));
+      close(); next();
+    };
+    return true;
+  };
+})();

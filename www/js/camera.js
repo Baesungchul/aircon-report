@@ -281,7 +281,11 @@
         '@media (orientation: landscape) {' +
           '#camOverlay #camStage{width:min(calc(100vw - 130px), calc(100vh * 4 / 3)) !important;max-width:none !important;margin-right:120px;}' +
           '#camOverlay #camBar{left:auto !important;top:0 !important;width:120px !important;height:auto !important;}' +
-          '#camOverlay #camRatio{display:none;}' +
+          '#camOverlay #camRatio,#camOverlay #camTitle{display:none;}' +
+          '#camOverlay #camMulti{left:auto !important;right:8px !important;bottom:12px !important;width:104px;}' +
+          '#camOverlay #camSides{flex-direction:column;}' +
+          '#camOverlay #camSides button{flex:none !important;height:36px !important;font-size:12px !important;}' +
+          '#camOverlay #camDone{top:88px !important;right:28px !important;height:36px !important;padding:0 14px !important;}' +
         '}' +
       '</style>' +
       '<div id="camStage" style="position:relative;width:100%;max-width:560px;aspect-ratio:4/3;' +
@@ -326,8 +330,16 @@
         'align-items:center;justify-content:center;background:rgba(0,0,0,.35);">' +
         '<button id="camShot" type="button" style="width:72px;height:72px;border-radius:50%;' +
           'border:5px solid #fff;background:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.3);"></button>' +
-
-      '</div>';
+        '<button id="camDone" type="button" style="display:none;position:absolute;right:18px;top:38px;height:44px;padding:0 18px;border:none;' +
+          'border-radius:22px;background:#fff;color:#111;font-size:15px;font-weight:800;">완료</button>' +
+      '</div>' +
+      '<div id="camMulti" style="display:none;position:absolute;left:14px;right:14px;bottom:130px;">' +
+        '<div id="camTitle" style="color:#fff;font-size:14px;font-weight:700;text-align:center;margin-bottom:8px;text-shadow:0 1px 3px #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>' +
+        '<div id="camSides" style="display:flex;gap:8px;">' +
+          ['before', 'after'].map(function (k) {
+            return '<button type="button" id="camSide_' + k + '" style="flex:1;height:46px;border:1px solid;border-radius:10px;color:#fff;font-size:15px;"></button>';
+          }).join('') +
+        '</div></div>';
     document.body.appendChild(overlayEl);
 
     videoEl = overlayEl.querySelector('#camVideo');
@@ -337,6 +349,10 @@
     overlayEl.querySelector('#camRes').addEventListener('click', openResMenu);
     overlayEl.querySelector('#camRot').addEventListener('click', toggleRotation);
     overlayEl.querySelector('#camDate').addEventListener('click', toggleStamp);
+    overlayEl.querySelector('#camDone').addEventListener('click', close);
+    ['before', 'after'].forEach(function (k) {
+      overlayEl.querySelector('#camSide_' + k).addEventListener('click', function () { if (ctx) { ctx.type = k; updateMulti(); } });
+    });
     // 두 손가락 확대·축소 (화면 전체에서 받음 — 미리보기 밖에서 벌려도 동작)
     overlayEl.addEventListener('touchstart', onTouchStart, { passive: false });
     overlayEl.addEventListener('touchmove', onTouchMove, { passive: false });
@@ -377,6 +393,25 @@
     startStream();
   }
 
+  /* ── 이어 찍기 (2026-12-24 「사진 찍기」) ──
+     카메라를 닫지 않고 여러 장 찍고, 작업 전/후를 바꾼다. 호수 안의 「카메라」 버튼은 예전처럼 1장 찍고 닫힌다. */
+  function curUnit() { return ctx && typeof findU === 'function' ? findU(ctx.uid) : null; }
+  function updateMulti() {
+    var on = !!(ctx && ctx.multi), box = overlayEl.querySelector('#camMulti');
+    box.style.display = overlayEl.querySelector('#camDone').style.display = on ? '' : 'none';
+    if (!on) return;
+    overlayEl.querySelector('#camTitle').textContent = ctx.title || '';
+    var u = curUnit();
+    ['before', 'after'].forEach(function (k) {
+      var b = overlayEl.querySelector('#camSide_' + k), sel = ctx.type === k;
+      b.textContent = (k === 'before' ? '작업 전 ' : '작업 후 ') + (u ? u[k].length : 0) + '장';
+      b.setAttribute('aria-pressed', sel);
+      b.style.background = sel ? '#0f766e' : 'rgba(0,0,0,.5)';
+      b.style.borderColor = sel ? '#fff' : 'rgba(255,255,255,.4)';
+      b.style.fontWeight = sel ? '800' : '500';
+    });
+  }
+
   function capture() {
     if (capturing) return;
     const vw = videoEl.videoWidth, vh = videoEl.videoHeight;
@@ -409,6 +444,25 @@
 
     // dataUrl 동기 추출 (재압축 단계 생략 → 지연 최소화)
     const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+
+    if (ctx.multi) {
+      /* ☠️ 찍는 사이 다른 작업이 열렸으면 넣지 않는다 — 번호(uid)가 같은 남의 호수에 들어갈 수 있다 */
+      if (!ctx.unit || curUnit() !== ctx.unit) {
+        close();
+        if (typeof showToast === 'function') showToast('작업이 바뀌어 촬영을 중단했습니다', 'err');
+        return;
+      }
+      videoEl.style.opacity = '.25';
+      const _m = ctx;
+      setTimeout(() => {
+        videoEl.style.opacity = '1';
+        if (typeof addCapturedPhotoDataUrl === 'function' && typeof findU === 'function' && findU(_m.uid) === _m.unit) addCapturedPhotoDataUrl(dataUrl, _m.uid, _m.side, null);
+        capturing = false;
+        if (ctx) updateMulti();
+      }, 60);
+      _m.side = _m.type;
+      return;
+    }
 
     // ctx 값은 close() 전에 미리 복사 (close가 ctx=null로 만듦)
     const _uid = ctx.uid, _type = ctx.type, _sid = ctx.sid;
@@ -444,7 +498,8 @@
   window.closeInAppCamera = close;
 
   // 외부 진입점: render.js 버튼에서 호출
-  window.openInAppCamera = function (uid, type, sid) {
+  // opts.multi: 닫지 않고 이어 찍기 (quick_shoot.js) · opts.title: 작업명
+  window.openInAppCamera = function (uid, type, sid, opts) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       if (typeof showToast === 'function') showToast('이 기기에서는 카메라를 사용할 수 없습니다.', 'err');
       return;
@@ -453,10 +508,12 @@
     var preset = getCamResPreset();
     OUT_W = preset.w;
     OUT_H = preset.h;
-    ctx = { uid: +uid, type: type, sid: (sid != null && sid !== '') ? +sid : null };
+    ctx = { uid: +uid, type: type, sid: (sid != null && sid !== '') ? +sid : null, multi: !!(opts && opts.multi), title: (opts && opts.title) || '' };
+    ctx.unit = curUnit();
     facing = 'environment';
     capturing = false;
     ensureDom();
+    updateMulti();
     updateResBtn();  // 현재 해상도 라벨 표시
     rotUnlocked = false;
     updateRotBtn();  // 열 때는 항상 세로 고정 상태

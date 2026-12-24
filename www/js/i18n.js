@@ -17,7 +17,7 @@ const I18N = {
 
     // 메인 버튼
     'btn.settings': '⚙️ 설정',
-    'btn.newWork': '🆕 새작업',
+    'btn.newWork': '📷 사진 찍기',
     'btn.save': '💾 저장',
     'btn.load': '📂 불러오기',
     'btn.preview': '📋 미리보기',
@@ -216,7 +216,7 @@ const I18N = {
 
     // Main buttons
     'btn.settings': '⚙️ Settings',
-    'btn.newWork': '🆕 New',
+    'btn.newWork': '📷 Photo',
     'btn.save': '💾 Save',
     'btn.load': '📂 Load',
     'btn.preview': '📋 Preview',

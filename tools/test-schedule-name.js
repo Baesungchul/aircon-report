@@ -122,7 +122,7 @@ chk('폼이 prefill.name 을 고객명 칸에 넣는다', () => {
 });
 
 chk('저장할 때 고객명이 customer.name 으로 들어간다', () => {
-  must(/customer:\s*\{\s*name:\s*custName/.test(cal), '저장 구조에 고객명이 안 담깁니다');
+  must(/customer:[^\n]*\{\s*name:\s*custName/.test(cal), '저장 구조에 고객명이 안 담깁니다');
   return '저장됨';
 });
 

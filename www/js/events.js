@@ -125,7 +125,7 @@ function bindAll() {
   // (여기 중복 핸들러 제거 - 두 곳에서 처리하면 동시 실행으로 모달 두 개 닫힘)
 
   document.getElementById('btnSave').addEventListener('click', handleSaveClick);
-  document.getElementById('btnNew')?.addEventListener('click', newWork);
+  document.getElementById('btnNew')?.addEventListener('click', () => { QuickShoot.start(); });
   document.getElementById('btnLoad')?.addEventListener('click', openLoadList);
 
   // (헤더 접기/스크롤숨김 제거 - 일반 페이지 스크롤 사용)
@@ -1961,7 +1961,8 @@ async function guardLeaveWorkTab() {
 if (typeof window !== 'undefined') window.guardLeaveWorkTab = guardLeaveWorkTab;
 
 // 새 작업 시작
-async function newWork(presetDate) {
+// opts.quick: 이미 저장된 작업이면 묻지 않고 넘어간다 (「사진 찍기」)
+async function newWork(presetDate, opts) {
   // 공유 작업탭 실시간 구독 해제(새 작업으로 전환)
   if (window.CloudPhotoSync && CloudPhotoSync.stopLivePhotoSync) CloudPhotoSync.stopLivePhotoSync();
   // 작업 내용이 없으면 바로 초기화
@@ -2019,7 +2020,7 @@ async function newWork(presetDate) {
     const msg = photoFolderHandle
       ? `📋 현재 작업: 호수 ${units.length}개, 사진 ${totalPhotos}장\n\n(이미 저장됨) 새 작업을 시작할까요?`
       : `📋 현재 작업: 호수 ${units.length}개, 사진 ${totalPhotos}장\n\n⚠️ 저장 폴더가 없어 사진은 저장되지 않습니다.\n새 작업을 시작할까요?`;
-    if (!confirm(msg)) return;
+    if (!(opts && opts.quick && photoFolderHandle) && !confirm(msg)) return;
     _skipBackgroundSave = true;  // 변경 없으니 백그라운드 저장 스킵
   }
 

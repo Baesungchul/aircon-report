@@ -153,7 +153,7 @@ function renderAll() {
     const el=document.getElementById('uList');
     if (!el) return;
 
-    if(units.length===0){ el.innerHTML=`<div class="empty"><div class="empty-ic">${ICO.camera}</div><p>호수를 추가하면 사진을 찍을 수 있습니다</p></div>`; return; }
+    if(units.length===0){ el.innerHTML=`<div class="empty"><div class="empty-ic">${ICO.camera}</div><p>위의 「사진 찍기」를 누르면 바로 촬영할 수 있습니다</p></div>`; return; }
     if(filtered.length===0){ el.innerHTML=`<div class="empty"><div class="empty-ic">${ICO.search}</div><p>검색 결과 없음</p></div>`; return; }
 
   el.innerHTML=filtered.map(u=>{

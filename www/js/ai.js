@@ -2103,7 +2103,7 @@
   function openSmsToSchedule(presetDate) {
     var imgs = [];  // {media_type, data, thumbUrl}
     var ov = overlayShell(
-      '<div style="font-size:16px;font-weight:800;margin-bottom:4px;">📩 문자/캡처 분석 → 일정 추가</div>' +
+      '<div style="font-size:16px;font-weight:800;margin-bottom:4px;">문자·캡처로 자동 입력</div>' +
       '<div style="font-size:12px;color:var(--mu);margin-bottom:10px;">문자를 붙여넣거나, 대화 캡처 이미지를 첨부하면 날짜·현장·동호수·연락처 등을 자동 추출합니다. (둘 다 가능)</div>' +
       quotaBadge('sched', 'AI 일정등록') +
       '<textarea class="cust-memo" id="aiSmsText" rows="5" placeholder="예) 내일 오후 2시 행복아파트 101동 502호 벽걸이 2대 청소 010-1234-5678" style="width:100%;"></textarea>' +
@@ -2118,8 +2118,8 @@
         '<button class="btn b-ghost" id="aiSmsGuideBtn">지침 편집</button>' +
         '<button class="btn b-ghost" id="aiSmsCancel">취소</button>' +
       '</div>' +
-      '<button class="btn b-ghost" id="aiSmsManual" style="width:100%;margin-top:8px;justify-content:center;">✏️ 수동으로 직접 입력</button>' +
-      '<div style="font-size:11px;color:var(--mu);margin-top:12px;text-align:center;line-height:1.8;"><label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin-right:8px;"><input type="checkbox" id="aiCorrToggle"> 🧠 학습 사용</label>분석 학습 <b id="aiCorrCnt">' + getCorrections().length + '</b>건 <a href="#" id="aiCorrReset" style="color:var(--mu);margin-left:6px;">초기화</a><br><span style="font-size:10px;opacity:.8;">결과를 고쳐 저장할수록 다음 분석이 정확해집니다 (일정 추가 전용)</span></div>', 855);
+      '<button class="btn b-ghost" id="aiSmsManual" style="width:100%;margin-top:8px;justify-content:center;">직접 입력</button>' +
+      '<div style="font-size:11px;color:var(--mu);margin-top:12px;text-align:center;line-height:1.8;"><label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin-right:8px;"><input type="checkbox" id="aiCorrToggle"> 🧠 학습 사용</label>분석 학습 <b id="aiCorrCnt">' + getCorrections().length + '</b>건 <a href="#" id="aiCorrReset" style="color:var(--mu);margin-left:6px;">초기화</a><br><span style="font-size:10px;opacity:.8;">결과를 고쳐 저장할수록 다음 분석이 정확해집니다 (예약 등록 전용)</span></div>', 855);
     var close = function () { if (ov && ov.parentNode) ov.parentNode.removeChild(ov); };
     ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
     document.getElementById('aiSmsCancel').onclick = close;
@@ -2128,7 +2128,7 @@
     document.getElementById('aiSmsManual').onclick = function () {
       close();
       if (typeof window.openQuickWorkAdd === 'function') window.openQuickWorkAdd(presetDate || '');
-      else toast('일정 추가 화면을 열 수 없습니다', 'err');
+      else toast('예약 등록 화면을 열 수 없습니다', 'err');
     };
     var _rc = document.getElementById('aiCorrReset');
     if (_rc) _rc.onclick = function (e) {
@@ -3057,7 +3057,7 @@
     var was = false;
     var rows = [{ folder: '', apt: apt, on: true, photos: photoInventory().total }];
     var base = (document.getElementById('workDate') || {}).value || today();
-    var note = '', loading = false, adding = false, seen = {}, open = false;   // open: 「작업 추가」를 눌렀는가
+    var note = '', loading = false, adding = false, seen = {}, open = false;   // open: 「다른 작업도 넣기」를 눌렀는가
     function sel() { return rows.filter(function (r) { return r.on; }); }
     function paint() {
       var many = sel().length > 1;
@@ -3066,7 +3066,7 @@
       if (!open) {
         box.innerHTML = '<div style="display:flex;align-items:center;gap:8px;padding:10px 0;margin-bottom:12px;border-top:1px solid rgba(128,128,128,.18);border-bottom:1px solid rgba(128,128,128,.18);font-size:13px;">' +
           '<span style="flex:1;min-width:0;"><b>' + esc(apt || '(작업명 미입력)') + '</b> · ' + (rows[0].photos ? '사진 ' + rows[0].photos + '장' : '사진 없음') + '</span>' +
-          '<button type="button" class="btn b-ghost b-xs" id="mixOpen">작업 추가</button></div>';
+          '<button type="button" class="btn b-ghost b-xs" id="mixOpen">다른 작업도 넣기</button></div>';
         box.querySelector('#mixOpen').onclick = function () { open = true; load(base); };
         return;
       }
@@ -3124,6 +3124,7 @@
        안 주면 마지막에 고른 플랫폼으로 연다. */
   var QC_USED_LS = 'ai_qc_used';      // 현장 체크를 써 본 사람
   function openChannelWriter(chId) {
+    if (window.QuickShoot && QuickShoot.askName(function () { openChannelWriter(chId); })) return;   // 자동 이름이면 작업명을 한 번 묻는다
     var picks = SNS_KEYS.indexOf(chId) >= 0 ? [chId] : snsPick();
     var hasWork = false;
     try { hasWork = (typeof units !== 'undefined' && units && units.length > 0); } catch (e) {}
@@ -3658,7 +3659,7 @@
     var ov = overlayShell(
       '<div style="font-size:17px;font-weight:800;margin-bottom:4px;">✨ Claude AI</div>' +
       '<div style="font-size:12px;color:var(--mu);margin-bottom:14px;">무엇을 도와드릴까요?</div>' +
-      '<button class="btn b-blue" id="aiMenuSms" style="width:100%;justify-content:center;margin-bottom:8px;">📩 문자/캡처 분석 → 일정 추가</button>' +
+      '<button class="btn b-blue" id="aiMenuSms" style="width:100%;justify-content:center;margin-bottom:8px;">문자·캡처로 예약 등록</button>' +
       '<button class="btn b-ghost" id="aiMenuQuote" style="width:100%;justify-content:center;margin-bottom:8px;">📱 문자 전송용 견적서 (AI 텍스트)</button>' +
       '<button class="btn b-ghost" id="aiMenuCancel" style="width:100%;justify-content:center;">닫기</button>', 850);
     var close = function () { if (ov && ov.parentNode) ov.parentNode.removeChild(ov); };

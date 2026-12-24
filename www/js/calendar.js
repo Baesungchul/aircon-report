@@ -517,39 +517,31 @@
     setCalLoading(false);
     renderCalendarGrid();
     if (_selDate) renderDayDetail(_selDate);
-    renderFirstWork();
     // 인접 달 경계 칸 점은 메인 렌더 후 조용히 채움
     _boundaryKey = '';   // 달이 바뀌었을 수 있으므로 다시 로드하게 함
     loadBoundaryMonths();
   }
 
-  /* ★ 2026-12-24 작업이 한 건도 없는 사람에게만 「첫 작업 만들기」를 보여 준다 (사용자 결정)
-       · 저장 폴더에 날짜 폴더가 하나라도 있으면 쓰던 사람이다 → 기억해 두고 다시 찾지 않는다
-       · 폴더를 못 읽으면 '없음' 으로 보지 않는다 — 쓰던 사람에게 빈 앱처럼 보이면 안 된다 */
-  var HAS_WORK_LS = 'ac_has_work';
-  async function _hasAnyWork() {
-    try { if (localStorage.getItem(HAS_WORK_LS)) return true; } catch (e) {}
-    var yes = (_calItems || []).some(function (it) { return it && (it.type === 'work' || it.type === 'shared'); });
-    if (!yes) {
-      if (typeof photoFolderHandle === 'undefined' || !photoFolderHandle) return true;
-      try {
-        for await (var en of photoFolderHandle.values()) {
-          if (en.kind === 'directory' && /^\d{4}-\d{2}-\d{2}/.test(en.name)) { yes = true; break; }
-        }
-      } catch (e) { return true; }
-    }
-    if (yes) { try { localStorage.setItem(HAS_WORK_LS, '1'); } catch (e) {} }
-    return yes;
-  }
-  async function renderFirstWork() {
-    var has = await _hasAnyWork(), box = document.getElementById('calFirst');
-    if (!box) return;
-    box.hidden = has;
-    if (has) { box.innerHTML = ''; return; }
-    if (box.firstChild) return;
-    box.innerHTML = '<p>등록된 작업이 없습니다</p><button type="button" class="btn b-blue" id="calFirstBtn">첫 작업 만들기</button>';
-    box.querySelector('#calFirstBtn').onclick = function () { if (typeof switchTab === 'function') switchTab('work'); };
-  }
+  /* 「사진 찍기」(quick_shoot.js)가 쓴다 — 보고 있는 달과 관계없이 오늘 작업을 새로 읽는다 */
+  window.__calTodayWorks = async function () {
+    var day = (typeof kstDateStr === 'function') ? kstDateStr() : _localizedNow().ymd, month = day.slice(0, 7);
+    var items = _withShared((await scanFoldersDirect(month)) || [], month);
+    return items.filter(function (it) {
+      if (!it || !it.data || (it.type !== 'work' && it.type !== 'shared')) return false;
+      var ov = it.type === 'work' ? _ovOf(it.data) : null, d = (ov && ov.date) || it.data.date || '';
+      return d === day || (d < day && String((ov && ov.endDate) || it.data.endDate || '') >= day);
+    }).sort(function (a, b) { return String(_itemStart(a) || '99').localeCompare(String(_itemStart(b) || '99')); })
+      .map(function (it) {
+        var d = it.data, sh = it.type === 'shared';
+        return { it: it, shared: sh, folder: sh ? '' : d.folderName, title: _itemTitle(it), time: _itemStart(it) || '',
+          sub: sh ? (d.partnerName || '') : _workTargetOf(d), photos: d.totalPhotos || 0 };
+      });
+  };
+  window.__calOpenItem = function (it) {
+    if (it.type === 'work') return openWorkFromCalendar(it);
+    var d = it.data;
+    if (window.CloudPhotoSync && CloudPhotoSync.openInWorkTab) return CloudPhotoSync.openInWorkTab(d.ownerUid || d.partnerUid, d.workId, d);
+  };
 
   /* ══════════════════════════════════════════
      폴더 직접 스캔 (Web FS API — Capacitor 인덱스 우회)
@@ -732,7 +724,6 @@
           '<span class="cal-grab-tx">⌄</span>' +
         '</div>' +
         '<div class="cal-revenue" id="calRevenue"></div>' +
-        '<div class="cal-first" id="calFirst" hidden></div>' +
         '<div class="cal-detail" id="calDetail" style="display:none;"></div>' +
         '<div class="cal-swipe-hint" id="calSwipeHint"><span>⬆️ 위로 밀어 목록 보기</span></div>' +
       '</div>';
@@ -741,7 +732,6 @@
     body.classList.remove('cal-expanded');
     body.classList.remove('cal-exp-grid');
     body.classList.remove('cal-exp-list');
-    _syncFab();                      // ＋ 버튼도 원래 모양으로 (펼친 채 탭을 옮겼다 돌아온 경우)
     window._calSelectedDate = null;  // 달력 열 때 선택 날짜 초기화
 
     // ★ 스와이프업 힌트: 눌러서 오늘/선택일 목록 열기
@@ -956,7 +946,7 @@
                  · 그렇다고 touchstart 시점 scrollTop 으로 고치면, 이번엔 목록 맨 위에서
                    위로 밀 때마다 달력이 접혀 목록을 읽을 수가 없다.
                → 위로 밀기는 스크롤에 온전히 돌려주고, 되돌아가기는 손이 닿는 자리로 옮겼다:
-                 ▲ 버튼(＋ 자리, _syncFab) · 날짜 탭 · 하드웨어 뒤로가기 세 가지. */
+                 날짜 탭 · 하드웨어 뒤로가기. */
             if (!wantExpand) { mode = 3; return; }
             vBase = grid.offsetHeight;
             vLo   = vBase;
@@ -2213,6 +2203,8 @@
     } catch (e) {}
     return 1;
   }
+  /* 아래에 고정된 것의 높이 = 탭바 56 + 버튼 줄 64 + 여백 12. styles.css 의 .cal-mode padding-bottom 과 같아야 한다 */
+  var _BOTTOM = 132;
   function _expandedHeight() {
     var body = document.getElementById('customerBody');
     var grid = document.getElementById('calGrid');
@@ -2220,7 +2212,7 @@
     var br = body.getBoundingClientRect(), gr = grid.getBoundingClientRect();
     var z = _zoomFactor(grid);
     // 하단 고정 탭바가 가리는 만큼(= cal-mode 의 padding-bottom)은 비워 둔다
-    return Math.max(240, Math.round((((br.bottom - 84) - gr.top - 6)) / z));
+    return Math.max(240, Math.round((((br.bottom - _BOTTOM) - gr.top - 6)) / z));
   }
   /* ⭐⭐ 2026-08-21 근본 대책 — "계산을 믿지 말고, 그려진 걸 재서 맞춘다".
        왜 이렇게까지 하나: CSS zoom 안에서 좌표를 어느 기준으로 돌려주는지가
@@ -2243,7 +2235,7 @@
       (function step() {
         if (!_expanded || pass++ >= 5) return;   // 배율 측정이 빗나가도 5패스면 확실히 수렴(실측 시뮬레이션)
         var br = body.getBoundingClientRect(), gr = grid.getBoundingClientRect();
-        var allow = (br.bottom - 84) - 6;      // 하단 탭바 자리를 비운 '허용 바닥'(화면 px)
+        var allow = (br.bottom - _BOTTOM) - 6;      // 하단 탭바 자리를 비운 '허용 바닥'(화면 px)
         var over  = gr.bottom - allow;         // +면 넘침, -면 남음
         if (Math.abs(over) < 2) return;        // 이미 맞았다
         var z   = _zoomFactor(grid) || 1;
@@ -2271,18 +2263,6 @@
     var n = grid.offsetHeight;
     grid.style.height = h; grid.style.gridAutoRows = ar; grid.style.transition = tr;
     return n;
-  }
-  /* ⭐ 2026-08-22 도입 — 펼친 동안 ＋ 버튼이 '▲ 달력으로'가 되던 겉모습.
-     ⭐ 2026-08-31 되돌림(사용자 요청): "위쪽 삼각형은 이제 필요 없다, ＋ 아이콘으로 유지".
-       펼침을 접는 다른 방법(날짜 탭·하드웨어 뒤로가기·목록 바닥에서 위로 밀기)이
-       이미 있어서, ＋는 펼친 동안에도 항상 '새 작업' 그대로 둔다.
-       tabbar.js bindFab 의 __calCollapse() 가드도 같이 제거했다 — 겉모습과 동작을 맞춘다. */
-  function _syncFab() {
-    var fab = document.getElementById('fabNewWork');
-    if (!fab) return;
-    fab.classList.remove('fab-back');
-    fab.textContent = '＋';
-    fab.title       = '새 작업';
   }
   /* ★ 2026-08-27 펼침 보기 전환 ─────────────────────────────
        버튼은 **펼친 동안에만** 보인다(styles.css 의 .cal-expanded 조건).
@@ -2331,7 +2311,6 @@
     if (!body || !grid) return;
     var changed = (_expanded !== on);
     _expanded = on;
-    _syncFab();
     _syncViewBtn();
     if (on) { body.scrollTop = 0; grid.scrollTop = 0; }   // 높이 계산 전에 맨 위로 (안 그러면 좌표가 어긋난다)
 
@@ -2766,7 +2745,7 @@
           '<span class="cal-detail-cnt">0건</span>' +
         '</div>' +
         '<div class="cal-detail-list">' +
-          '<div class="cal-empty-day">이 날짜에 작업이 없습니다.<br>아래 <b>＋</b> 버튼으로 이 날짜에 작업을 추가하세요.</div>' +
+          '<div class="cal-empty-day">이 날짜에 작업이 없습니다.<br>아래 <b>예약 등록</b>을 누르면 이 날짜로 등록됩니다.</div>' +
         '</div>';
       panel.style.display = 'flex';
       /* ★ 채우는 높이는 '달력 + 월매출 아래 남은 화면'까지만.
@@ -2776,7 +2755,7 @@
         if (_b) {
           var _br = _b.getBoundingClientRect(), _pr = panel.getBoundingClientRect();
           var _top = (_pr.top - _br.top) + _b.scrollTop;   // 스크롤 콘텐츠 상단 기준 패널 위치
-          var _h   = (_b.clientHeight - 84) - _top;        // 하단 고정 탭바 자리는 뺀다
+          var _h   = (_b.clientHeight - _BOTTOM) - _top;        // 하단 고정 탭바 자리는 뺀다
           panel.style.minHeight = (_h > 120 ? Math.round(_h) : 120) + 'px';
         }
       } catch (e) {}
@@ -3307,7 +3286,7 @@
     /* ★ 2026-08-08 복제 — 같은 고객/현장을 다시 방문할 때 매번 다시 입력하는 수고를 없앤다.
          · 저장된 값이 아니라 '지금 화면에 있는 값'을 복사한다(고쳐놓고 복제하는 경우가 자연스러움).
          · 사진은 복사하지 않는다(새 작업이므로 새로 찍는 게 맞다).
-         · 바로 만들지 않고 '일정 추가' 폼을 오늘 날짜로 채워서 띄운다.
+         · 바로 만들지 않고 '예약 등록' 창을 오늘 날짜로 채워서 띄운다.
            날짜·시간을 확인하고 저장하게 해야 실수로 중복 작업이 쌓이지 않는다.
          · 상대 작업에서 눌러도 안전하다 — 원본은 그대로 두고 내 작업을 새로 만든다. */
     document.getElementById('weDup').addEventListener('click', function () {
@@ -3674,53 +3653,6 @@
      외부 새로고침 진입점 (선택적)
   ══════════════════════════════════════════ */
   /* ══════════════════════════════════════════
-     ＋ 추가 메뉴 (작업 추가 / 일정 추가)
-  ══════════════════════════════════════════ */
-  window.openCalendarAddMenu = function (presetDate) {
-    // 토글: 이미 열려 있으면 닫기
-    var exist = document.getElementById('calAddMenu');
-    if (exist) { exist.remove(); return; }
-
-    var ov = document.createElement('div');
-    ov.id = 'calAddMenu';
-    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.32);z-index:1530;';
-
-    function item(id, bottom, label, icon, bg) {
-      return '<div id="' + id + '" style="position:fixed;right:18px;bottom:' + bottom + 'px;display:flex;align-items:center;gap:10px;cursor:pointer;opacity:0;transform:translateY(10px);transition:opacity .16s ease,transform .16s ease;">' +
-        '<span style="background:var(--sf);color:var(--tx);font-size:13px;font-weight:700;padding:8px 13px;border-radius:9px;box-shadow:0 2px 10px rgba(0,0,0,.3);white-space:nowrap;">' + label + '</span>' +
-        '<span style="width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;color:#fff;background:' + bg + ';box-shadow:0 4px 14px rgba(0,0,0,.35);">' + icon + '</span>' +
-      '</div>';
-    }
-    /* ★ 2026-08-13 통합: '사진 작업추가'와 '간단한 일정추가'는 결국 똑같은 로컬 작업을 만들었다.
-       (둘 다 manual:false 인 진짜 작업 — cloud_sync.js toPayload 참고)
-       메뉴를 '일정 추가' 하나로 합치고, 사진부터 찍는 흐름은 폼 안의
-       '저장하고 바로 사진 찍기' 버튼이 대신한다. */
-    ov.innerHTML =
-      item('addMenuSearch', 246, '검색', '🔍', 'var(--sf2,#6b7280)') +
-      item('addMenuSchedule', 190, '일정 추가', '📅', 'linear-gradient(135deg,var(--ac),var(--ac2))') +
-      item('addMenuReminder', 134, '리마인더', '🔔', 'linear-gradient(135deg,#8b8fa3,#6b7280)');
-    document.body.appendChild(ov);
-
-    // 등장 애니메이션
-    requestAnimationFrame(function () {
-      ov.querySelectorAll('#addMenuSearch,#addMenuSchedule,#addMenuReminder').forEach(function (el) {
-        el.style.opacity = '1'; el.style.transform = 'none';
-      });
-    });
-
-    var close = function () { if (ov && ov.parentNode) ov.parentNode.removeChild(ov); };
-    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
-    document.getElementById('addMenuSchedule').onclick = function () {
-      close();
-      // 문자/캡처 분석 창을 먼저 띄우고, 그 안의 '수동으로 직접 입력'으로 수동 폼 진입
-      if (window.ClaudeAI && ClaudeAI.openSmsToSchedule) ClaudeAI.openSmsToSchedule(presetDate);
-      else window.openQuickWorkAdd(presetDate);
-    };
-    document.getElementById('addMenuSearch').onclick = function () { close(); window.openCalendarSearch(); };
-    document.getElementById('addMenuReminder').onclick = function () { close(); window.openReminderEdit(presetDate); };
-  };
-
-  /* ══════════════════════════════════════════
      🔔 리마인더 추가/수정 (공유 안 됨 — 내 참고용)
   ══════════════════════════════════════════ */
   window.openReminderEdit = function (presetDate, editId) {
@@ -3829,54 +3761,43 @@
     }
     var today = (typeof kstDateStr === 'function') ? kstDateStr() : new Date().toISOString().slice(0, 10);
     var theDate = (prefill && prefill.date) || presetDate || today;
+    /* ★ 2026-12-24 꼭 필요한 칸(작업명·날짜)만 먼저 보이고 나머지는 「자세히 입력」에 접는다 (사용자 결정)
+         담당자는 저장된 이름으로 채운다. 이름이 없는 사람에게만 먼저 보인다. */
+    var _manyPf = false, _needWorker = true;
+    try { _manyPf = Profiles.list().length > 1; } catch (e) {}
+    try { _needWorker = !(WorkerCombo.defaultName() || (prefill && prefill.worker)); } catch (e) {}
+    var _pfHtml = (window.ProfilesUI && ProfilesUI.selectHtml) ? ProfilesUI.selectHtml('qwProfile', (prefill && prefill.profileId) || '', '업종') : '';
+    var _workerHtml =
+              '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">담당자</label><input class="cust-inp" id="qwWorker" type="text" placeholder="담당자" style="width:100%;margin-top:4px;"></div>';
     var html =
       '<div style="position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:1840;display:flex;align-items:center;justify-content:center;padding:16px;" id="quickWorkOverlay">' +
         '<div style="background:var(--sf);border-radius:14px;padding:20px;max-width:460px;width:100%;max-height:calc(100vh - 44px);overflow-y:auto;-webkit-overflow-scrolling:touch;">' +
-          '<div style="font-size:16px;font-weight:800;margin-bottom:4px;">🆕 일정 추가</div>' +
-          '<div style="font-size:12px;color:var(--mu);margin-bottom:14px;">사진 없이 정보만 입력합니다 (나중에 열기로 작업탭에서 이어서 작업)</div>' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:800;margin-bottom:12px;"><span>예약 등록</span>' +
+            '<button type="button" id="qwCancel" aria-label="닫기" style="width:40px;height:40px;margin:-8px -10px -8px 0;background:none;border:none;color:var(--mu);font-size:22px;">×</button></div>' +
+          (prefill ? '' : '<button type="button" class="btn b-ghost" id="qwAi" style="width:100%;justify-content:center;margin-bottom:14px;">문자·캡처로 자동 입력</button>') +
           '<div style="display:flex;flex-direction:column;gap:10px;">' +
-            '<div style="display:flex;gap:8px;">' +
-              '<div style="flex:1;"><label style="font-size:12px;color:var(--mu);font-weight:700;">작업일자 <span style="color:#e74c3c;">*</span></label>' +
-                '<input class="cust-inp" id="qwDate" type="date" value="' + _escH(theDate) + '" style="width:100%;margin-top:4px;"></div>' +
-              '<div style="flex:1;"><label style="font-size:12px;color:var(--mu);font-weight:700;">작업자 <span style="color:#e74c3c;">*</span></label>' +
-                '<input class="cust-inp" id="qwWorker" type="text" placeholder="담당자" style="width:100%;margin-top:4px;"></div>' +
-            '</div>' +
-            '<div style="display:flex;gap:8px;">' +
-              '<div style="flex:2;"><label style="font-size:12px;color:var(--mu);font-weight:700;">작업명(현장) <span style="color:#e74c3c;">*</span></label>' +
-                '<input class="cust-inp" id="qwApt" type="text" placeholder="예: ○○아파트 101동" style="width:100%;margin-top:4px;"></div>' +
-              '<div style="flex:1;"><label style="font-size:12px;color:var(--mu);font-weight:700;">동호수 <span style="color:#e74c3c;">*</span></label>' +
-                '<input class="cust-inp" id="qwUnit" type="text" placeholder="예: 101동 502호" style="width:100%;margin-top:4px;"></div>' +
-            '</div>' +
-            '<div style="font-size:11px;color:var(--mu);margin-top:-4px;"><span style="color:#e74c3c;">*</span> 필수 항목 · 작업명 또는 호수 중 하나는 꼭 입력</div>' +
-            '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">고객명 <span style="font-weight:400;">(선택)</span></label>' +
-              '<input class="cust-inp" id="qwName" type="text" placeholder="예: 홍길동" style="width:100%;margin-top:4px;"></div>' +
-            /* ★ 2026-08-16 업종 — 고른 업종에 따라 보고서 제목·호칭·글쓰기 지침·견적서 양식이 달라진다 */
-            ((window.ProfilesUI && ProfilesUI.selectHtml)
-               ? ProfilesUI.selectHtml('qwProfile', (prefill && prefill.profileId) || '', '업종') : '') +
-            '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">작업대상</label>' +
-              '<input class="cust-inp" id="qwTarget" type="text" placeholder="예: 벽걸이 2대" style="width:100%;margin-top:4px;"></div>' +
-            '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">전화번호</label>' +
-              '<input class="cust-inp" id="qwPhone" type="text" inputmode="tel" placeholder="010-1234-5678" style="width:100%;margin-top:4px;"></div>' +
-            '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">주소</label>' +
-              '<input class="cust-inp" id="qwAddr" type="text" placeholder="주소" style="width:100%;margin-top:4px;"></div>' +
-            '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">가격 (원)</label>' +
-              '<input class="cust-inp" id="qwPrice" type="text" inputmode="numeric" placeholder="예: 120000" style="width:100%;margin-top:4px;"></div>' +
-            '<div style="display:flex;gap:8px;">' +
-              '<div style="flex:1;"><label style="font-size:12px;color:var(--mu);font-weight:700;">시작시간</label>' +
-                '<input class="cust-inp" id="qwStart" type="time" style="width:100%;margin-top:4px;"></div>' +
-              '<div style="flex:1;"><label style="font-size:12px;color:var(--mu);font-weight:700;">종료시간</label>' +
-                '<input class="cust-inp" id="qwEnd" type="time" style="width:100%;margin-top:4px;"></div>' +
-            '</div>' +
-            '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">종료일 <span style="font-weight:400;">(여러 날 작업일 때만 — 비우면 당일 완료)</span></label>' +
-              '<input class="cust-inp" id="qwEndDate" type="date" style="width:100%;margin-top:4px;"></div>' +
-            '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">메모</label>' +
-              '<textarea class="cust-memo" id="qwMemo" rows="2" placeholder="메모" style="width:100%;margin-top:4px;"></textarea></div>' +
+              '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">작업명</label><input class="cust-inp" id="qwApt" type="text" placeholder="예: 행복아파트 101동" style="width:100%;margin-top:4px;"></div>' +
+              '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">날짜</label><input class="cust-inp" id="qwDate" type="date" value="' + _escH(theDate) + '" style="width:100%;margin-top:4px;"></div>' +
+            /* 업종은 2개 이상 등록한 사람에게만 여기 보인다 — 접어 두면 잘못 등록하고 지나친다 */
+            (_manyPf ? _pfHtml : '') +
+            (_needWorker ? _workerHtml : '') +
           '</div>' +
-          '<div style="display:flex;gap:8px;margin-top:14px;">' +
-            '<button class="btn b-blue" id="qwSave" style="flex:1;">저장</button>' +
-            '<button class="btn b-ghost" id="qwCancel">취소</button>' +
+          '<button type="button" id="qwMoreBtn" style="width:100%;background:none;border:none;color:var(--mu);font-size:13px;padding:14px 0 10px;"></button>' +
+          '<div id="qwMore" style="display:flex;flex-direction:column;gap:10px;padding-bottom:4px;">' +
+              '<div style="display:flex;gap:8px;"><div style="flex:1;min-width:0;"><label style="font-size:12px;color:var(--mu);font-weight:700;">시작 시간</label><input class="cust-inp" id="qwStart" type="time" style="width:100%;margin-top:4px;"></div><div style="flex:1;min-width:0;"><label style="font-size:12px;color:var(--mu);font-weight:700;">종료 시간</label><input class="cust-inp" id="qwEnd" type="time" style="width:100%;margin-top:4px;"></div></div>' +
+              '<div style="display:flex;gap:8px;"><div style="flex:1;min-width:0;"><label style="font-size:12px;color:var(--mu);font-weight:700;">고객명</label><input class="cust-inp" id="qwName" type="text" placeholder="예: 홍길동" style="width:100%;margin-top:4px;"></div><div style="flex:1;min-width:0;"><label style="font-size:12px;color:var(--mu);font-weight:700;">전화번호</label><input class="cust-inp" id="qwPhone" type="text" inputmode="tel" placeholder="010-1234-5678" style="width:100%;margin-top:4px;"></div></div>' +
+              '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">주소</label><input class="cust-inp" id="qwAddr" type="text" placeholder="주소" style="width:100%;margin-top:4px;"></div>' +
+              '<div style="display:flex;gap:8px;"><div style="flex:1;min-width:0;"><label style="font-size:12px;color:var(--mu);font-weight:700;">작업대상</label><input class="cust-inp" id="qwTarget" type="text" placeholder="예: 벽걸이 2대" style="width:100%;margin-top:4px;"></div><div style="flex:1;min-width:0;"><label style="font-size:12px;color:var(--mu);font-weight:700;">가격 (원)</label><input class="cust-inp" id="qwPrice" type="text" inputmode="numeric" placeholder="예: 120000" style="width:100%;margin-top:4px;"></div></div>' +
+            (_needWorker ? '' : _workerHtml) +
+              '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">동호수</label><input class="cust-inp" id="qwUnit" type="text" placeholder="예: 101동 502호" style="width:100%;margin-top:4px;"></div>' +
+            '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">작업 유형</label><div style="display:flex;gap:8px;margin-top:4px;">' +
+              '<button type="button" class="btn b-ghost qwType" data-t="household" style="flex:1;justify-content:center;">1곳</button>' +
+              '<button type="button" class="btn b-ghost qwType" data-t="facility" style="flex:1;justify-content:center;">여러 호수</button></div></div>' +
+            (_manyPf ? '' : _pfHtml) +
+              '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">종료일 (여러 날 작업일 때만)</label><input class="cust-inp" id="qwEndDate" type="date" style="width:100%;margin-top:4px;"></div>' +
+              '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">메모</label><textarea class="cust-memo" id="qwMemo" rows="2" placeholder="메모" style="width:100%;margin-top:4px;"></textarea></div>' +
           '</div>' +
-          '<button class="btn b-ghost" id="qwSaveShoot" style="width:100%;justify-content:center;margin-top:8px;">📷 저장하고 바로 사진 찍기</button>' +
+          '<button class="btn b-blue" id="qwSave" style="width:100%;justify-content:center;min-height:46px;margin-top:10px;">저장</button>' +
         '</div>' +
       '</div>';
     var wrap = document.createElement('div'); wrap.innerHTML = html;
@@ -3943,10 +3864,34 @@
     try { if (prefill && prefill.__aiSource) _qwInit = _qwFormVals(); } catch (e) {}
     var close = function () { var o = document.getElementById('quickWorkOverlay'); if (o) o.remove(); };
     document.getElementById('qwCancel').addEventListener('click', close);
-    /* ★ 2026-08-13: 저장 로직을 함수로 빼서 [저장]과 [저장하고 바로 사진 찍기]가 공유한다.
-       openAfter=true 면 저장 직후 그 작업을 작업탭에 열어 촬영으로 바로 이어진다
-       (없어진 '사진 작업추가' 메뉴가 하던 일). */
-    var _qwSave = async function (openAfter) {
+    var _more = document.getElementById('qwMore'), _moreBtn = document.getElementById('qwMoreBtn');
+    var _showMore = function (on) {
+      _more.style.display = on ? 'flex' : 'none';
+      _moreBtn.textContent = '자세히 입력 ' + (on ? '▴' : '▾');
+      _moreBtn.setAttribute('aria-expanded', on);
+    };
+    _moreBtn.onclick = function () { _showMore(_more.style.display === 'none'); };
+    _showMore(!!prefill);        // AI 분석·복제로 열렸으면 채워진 값을 바로 확인하게 펼친다
+    var _qwType = 'household', _typeBtns = document.querySelectorAll('#quickWorkOverlay .qwType');
+    var _paintType = function () {
+      _typeBtns.forEach(function (b) {
+        var on = b.getAttribute('data-t') === _qwType;
+        b.setAttribute('aria-pressed', on);
+        b.style.borderColor = on ? 'var(--ac)' : '';
+        b.style.boxShadow = on ? 'inset 0 0 0 1px var(--ac)' : 'none';
+        b.style.color = on ? 'var(--ac)' : 'var(--mu)';
+        b.style.fontWeight = on ? '800' : '500';
+      });
+    };
+    _typeBtns.forEach(function (b) { b.onclick = function () { _qwType = b.getAttribute('data-t'); _paintType(); }; });
+    _paintType();
+    var _aiBtn = document.getElementById('qwAi');
+    if (_aiBtn) _aiBtn.onclick = function () {
+      var d = document.getElementById('qwDate').value || presetDate;
+      close();
+      if (window.ClaudeAI && ClaudeAI.openSmsToSchedule) ClaudeAI.openSmsToSchedule(d);
+    };
+    var _qwSave = async function () {
       var date   = document.getElementById('qwDate').value || theDate;
       var custName = document.getElementById('qwName').value.trim();
       var apt    = document.getElementById('qwApt').value.trim();
@@ -3965,10 +3910,11 @@
       var _miss = [];
       if (!date) _miss.push('작업일자');
       if (!apt && !unit) _miss.push('작업명 또는 호수');
-      if (!worker) _miss.push('작업자');
+      if (!worker) _miss.push('담당자');
       if (_miss.length) {
         if (typeof showToast === 'function') showToast('필수 항목을 입력해주세요: ' + _miss.join(', '), 'err');
         try {
+          if (!worker && !_needWorker) _showMore(true);
           var _fid = !date ? 'qwDate' : ((!apt && !unit) ? 'qwApt' : 'qwWorker');
           var _fe = document.getElementById(_fid); if (_fe) _fe.focus();
         } catch (e) {}
@@ -3999,11 +3945,11 @@
           version: 1,
           type: 'aircon-report',
           workId: folderName,
-          workType: 'household',
+          workType: _qwType,
           profileId: _qwPfId || '',
           profileSnap: _qwPfSnap || null,
           endDate: endD,
-          facilityCustomer: null,
+          facilityCustomer: _qwType === 'facility' ? { phone: phone, contact: custName, address: addr, memo: memo, workTarget: target, price: price, startTime: st, endTime: et } : null,
           savedAt: (typeof kstIsoString === 'function') ? kstIsoString() : new Date().toISOString(),
           apt: apt || unitName,
           date: date,
@@ -4016,7 +3962,7 @@
             beforeMeta: [],
             afterMeta: [],
             specials: [],
-            customer: { name: custName, phone: phone, address: addr, memo: memo, workTarget: target, price: price, startTime: st, endTime: et }
+            customer: _qwType === 'facility' ? { phone: '', address: '', memo: '' } : { name: custName, phone: phone, address: addr, memo: memo, workTarget: target, price: price, startTime: st, endTime: et }
           }]
         };
         var jsonText = JSON.stringify(sessionData, null, 2);
@@ -4029,6 +3975,7 @@
         }
         await writeFile('_session.json');
         try { await writeFile('report_' + folderName + '.acreport.json'); } catch (e) {}
+        try { if (window.WorkerCombo && WorkerCombo.record) WorkerCombo.record(worker); } catch (e) {}   // 다음부터 담당자 칸을 접어 둔다
         // 작업 인덱스 갱신 (기록 탭/고객 목록 반영)
         try {
           if (typeof scheduleIndexUpdate === 'function' && typeof sessionToIndexEntry === 'function') {
@@ -4065,43 +4012,13 @@
         _selDate = date;
         window._calSelectedDate = date;
         await loadCalendarData();
-        if (openAfter) {
-          /* 방금 만든 폴더를 작업탭에서 연다 → 곧바로 사진 촬영.
-             안내 토스트는 열기가 끝난 뒤에 띄운다 — 먼저 띄우면 복원 완료 토스트
-             ('✓ 불러오기 완료')가 같은 엘리먼트를 덮어써서 안 보인다. */
-          try {
-            /* ⚠️ 복원 함수(restoreFromData)는 _session.json 을 다시 읽지 않고 여기 넘긴 data 를 그대로 믿는다.
-               특히 data.units 가 없으면 dialogs.js 의 units 루프에서 TypeError 로 조용히 실패한다.
-               → scanFoldersDirect 가 만드는 항목과 같은 모양으로 채워서 넘길 것. */
-            await openWorkFromCalendar({ type: 'work', data: {
-              folderName:  folderName,
-              dirHandle:   dir,
-              workId:      folderName,
-              apt:         sessionData.apt || '',
-              date:        date,
-              endDate:     endD || '',
-              worker:      worker || '',
-              units:       sessionData.units,
-              totalUnits:  sessionData.units.length,
-              totalPhotos: 0,
-              session:     sessionData
-            } });
-            if (typeof showToast === 'function') {
-              setTimeout(function () { showToast('✓ 저장했습니다 — 사진을 찍으세요', 'ok'); }, 120);
-            }
-          } catch (e2) {
-            if (typeof showToast === 'function') showToast('작업 열기 실패: ' + (e2 && e2.message), 'err');
-          }
-          return;
-        }
+        if (typeof showToast === 'function') showToast('예약을 등록했습니다', 'ok');
       } catch (e) {
         if (typeof hideOverlay === 'function') hideOverlay();
         if (typeof showToast === 'function') showToast('저장 실패: ' + (e && e.message), 'err');
       }
     };
-    document.getElementById('qwSave').addEventListener('click', function () { _qwSave(false); });
-    var _qwShootBtn = document.getElementById('qwSaveShoot');
-    if (_qwShootBtn) _qwShootBtn.addEventListener('click', function () { _qwSave(true); });
+    document.getElementById('qwSave').addEventListener('click', _qwSave);
   };
 
   /* ══════════════════════════════════════════

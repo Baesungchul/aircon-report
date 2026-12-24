@@ -2712,9 +2712,25 @@
     showBlogResult(px.text, px.ch, px.id, { blogAi: px.text }, px.mix);
   }
   function tabName(it) { return (it.done ? '✓ ' : '') + SNS_SHORT[it.ch] + (it.err ? ' 실패' : ''); }
+  /* ★ 2026-12-24 글쓰기 화면 정리 (사용자 결정 — 사용법이 어렵다는 의견) — 꼭 필요한 것만 먼저 보인다 */
+  function xBtn(id) {
+    return '<button type="button" id="' + id + '" aria-label="닫기" style="flex:none;width:40px;height:40px;margin:-8px -10px -8px 0;background:none;border:none;color:var(--mu);font-size:22px;line-height:1;cursor:pointer;">×</button>';
+  }
+  /* 고를 것 몇 개를 띄운다. list: [{ t:이름, d:설명, on:함수 }] */
+  function openChoice(title, list) {
+    var ov = overlayShell('<div style="font-size:16px;font-weight:800;margin-bottom:12px;">' + title + '</div>' +
+      list.map(function (x, i) {
+        return '<button type="button" class="btn b-ghost chGo" data-i="' + i + '" style="width:100%;margin-bottom:8px;display:block;text-align:left;white-space:normal;">' + x.t +
+          (x.d ? '<span style="display:block;font-size:12px;font-weight:500;color:var(--mu);margin-top:2px;">' + x.d + '</span>' : '') + '</button>';
+      }).join('') + '<button type="button" class="btn b-ghost" id="chCancel" style="width:100%;justify-content:center;">취소</button>', 860);
+    var close = function () { if (ov.parentNode) ov.parentNode.removeChild(ov); };
+    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+    ov.querySelector('#chCancel').onclick = close;
+    ov.querySelectorAll('.chGo').forEach(function (b) { b.onclick = function () { close(); list[+b.getAttribute('data-i')].on(); }; });
+  }
   function tabRow(tabs) {
     if (!tabs || tabs.items.length < 2) return '';
-    return '<div style="display:flex;gap:4px;margin-bottom:10px;border-bottom:1px solid var(--bd,#d0d7de);">' + tabs.items.map(function (it, i) {
+    return '<div style="display:flex;gap:4px;flex:1;min-width:0;border-bottom:1px solid var(--bd,#d0d7de);">' + tabs.items.map(function (it, i) {
       var on = i === tabs.cur;
       return '<button type="button" class="aiTab" data-i="' + i + '" style="flex:1;min-width:0;padding:9px 0;border:none;background:transparent;white-space:nowrap;font-size:' + (it.err ? 12 : 13) + 'px;' +
         'color:' + (it.err ? '#b91c1c' : on ? 'var(--ac,#0f766e)' : 'var(--mu)') + ';font-weight:' + (on ? '800' : '500') + ';border-bottom:2px solid ' + (on ? 'var(--ac,#0f766e)' : 'transparent') + ';">' +
@@ -2758,7 +2774,7 @@
   }
   function showFailTab(tabs) {
     var it = tabs.items[tabs.cur];
-    var ov = overlayShell(tabRow(tabs) +
+    var ov = overlayShell('<div style="display:flex;margin-bottom:12px;">' + tabRow(tabs) + '</div>' +
       '<div style="font-size:16px;font-weight:800;margin-bottom:6px;">' + CHANNELS[it.ch].label + ' 글을 만들지 못했습니다</div>' +
       '<div style="font-size:13px;color:var(--mu);line-height:1.6;margin-bottom:14px;">' + esc(it.err) + '<br>다른 글은 저장되었습니다.</div>' +
       '<div style="display:flex;gap:8px;"><button class="btn b-blue" id="aiTabRetry" style="flex:2;justify-content:center;">다시 만들기</button>' +
@@ -2819,14 +2835,11 @@
     var _snsCh = (['naver', 'daangn', 'insta', 'facebook'].indexOf(chId) >= 0);
     var _snsMo = !!(_snsCh && window.SnsShare && SnsShare.available());
     var _snsPc = !!(chId === 'naver' && window.SnsShare && SnsShare.openPc);
-    var _snsMoLabel = (chId === 'naver') ? '📱 모바일 블로그에 올리기'
-                    : (chId === 'insta') ? '📱 인스타그램에 올리기'
-                    : (chId === 'facebook') ? '📱 페이스북에 올리기'
-                    :                      '📱 당근에 올리기';
+    var _snsUpLabel = { naver: '블로그에 올리기', daangn: '당근에 올리기', insta: '인스타그램에 올리기', facebook: '페이스북에 올리기' }[chId];
     /* ★ 2026-08-26 버튼 아래 작은 안내줄은 제거했다 —
          "잘 보이지도 않고 의미도 부정확하다"(사용자). 설명은 버튼 문구로 끝낸다. */
     var _chkLine = (!isQuote && learnCtx && learnCtx.check) ? styleCheckLine(learnCtx.check, chId) : '';
-    var _snsOff = 230 + ((_snsMo ? 1 : 0) + (_snsPc ? 1 : 0)) * 54 + (_chkLine ? 26 : 0) + (tabRow(tabs) ? 64 : 0);
+    var _snsOff = (_snsCh ? 158 + (_snsMo || _snsPc ? 54 : 0) : 230) + (_chkLine ? 26 : 0);
     /* ★ 2026-12-24 네이버가 아닌 글은 본문에 사진 자리가 없어 사진이 하나도 안 보였다(사용자 지적) → 작업 사진을 한 줄로 */
     var _stripOn = _snsCh && chId !== 'naver' && !!(window.Preview && Preview.strip) && (mix || hasPhotosInWork());
     if (_stripOn) _snsOff += 92;
@@ -2834,16 +2847,17 @@
        ⚠️ 견적서·문자에는 마커가 없으니 자연히 안 뜬다(버튼을 억지로 숨길 필요 없음). */
     var _pvOn = false;
     try { _pvOn = !!(window.Preview && Preview.hasMarker(text) && (mix || hasPhotosInWork())); } catch (e) {}
+    /* ★ 2026-12-24 올리기 버튼은 하나. 네이버는 누른 뒤 휴대폰·PC 를 고른다(한쪽만 되면 바로 간다) */
     var snsRow = (_snsMo || _snsPc)
-      ? ((_snsMo ? '<button class="btn b-blue" id="aiBlogSns" style="width:100%;justify-content:center;margin-top:10px;">' + _snsMoLabel + '</button>' : '') +
-         (_snsPc ? '<button class="btn b-blue" id="aiBlogSnsPc" style="width:100%;justify-content:center;margin-top:10px;">💻 PC 블로그에 올리기</button>' : ''))
-      : '';
-    var ov = overlayShell(tabRow(tabs) +
+      ? '<button class="btn b-blue" id="aiBlogSns" style="width:100%;justify-content:center;margin-top:10px;">' + _snsUpLabel + '</button>' : '';
+    var ov = overlayShell((_snsCh
+      ? '<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">' +
+          (tabRow(tabs) || '<div style="flex:1;font-size:16px;font-weight:800;display:flex;align-items:center;gap:6px;">' + chIcon(chId, 18) + '<span>' + ch.label + '</span></div>') +
+          xBtn('aiBlogClose') + '</div>'
+      :
       '<div style="font-size:16px;font-weight:800;margin-bottom:6px;display:flex;align-items:center;gap:6px;">' + chIcon(chId, 18) + '<span>' + ch.label + ' 초안</span></div>' +
       '<div style="font-size:11px;color:var(--mu);margin-bottom:6px;">' + ch.copyHint +
-        (isQuote ? '' : ' 닫으면 현재 작업에 자동 저장되어 <b>📂 저장된 글</b>에서 다시 열 수 있습니다.') +
-        (isQuote && learnCtx ? ' 내용을 고쳐서 복사하면 다음 견적서에 그 방식이 반영됩니다. 🧠' : '') +
-        (learnCtx && learnCtx.base && window.BlogLearn && !BlogLearn.off() ? ' 글을 고치면 다음 글에 자동으로 반영됩니다.' : '') + '</div>' +
+        (isQuote && learnCtx ? ' 내용을 고쳐서 복사하면 다음 견적서에 그 방식이 반영됩니다. 🧠' : '') + '</div>') +
       /* ★ 2026-12-12 생성 후 문체 검사 — 표시만 한다(글은 고치지 않는다) */
       (_chkLine ? '<div id="aiBlogChk" style="font-size:12px;color:#b45309;margin-bottom:6px;">' + esc(_chkLine) + '</div>' : '') +
       /* ⭐ 2026-09-07 (사용자 요청) — "찍고쓰다는 글 사이사이에 사진이 들어가는데
@@ -2851,21 +2865,21 @@
            앱에서는 (사진: 작업 전 2) 가 글자로만 보였다. 이제 여기서 바로 보여준다.
          ☠️ 화면만 바꾼다 — 복사·공유되는 글은 아래 textarea 의 값(마커 포함) 그대로다.
             마커는 모바일에서 손으로 사진을 끼울 때 자리를 알려주는 유일한 표시다. */
-      /* ★ 2026-12-13 '일부만 고치기' 를 같은 줄에 둔다 — 줄이 늘지 않게 */
-      '<div style="display:flex;gap:8px;margin-bottom:8px;">' +
-        (_pvOn ? '<button class="btn b-ghost" id="aiBlogPvBtn" style="flex:1 1 auto;min-width:0;padding-left:4px;padding-right:4px;white-space:nowrap;justify-content:center;">🖼 사진으로 보기</button>' : '') +
-        '<button class="btn b-ghost" id="aiBlogFix" style="flex:1 1 auto;min-width:0;padding-left:4px;padding-right:4px;white-space:nowrap;justify-content:center;">AI로 고치기</button>' +
-        (tabs ? '<button class="btn b-ghost" id="aiBlogRedo" style="flex:1 1 auto;min-width:0;padding-left:4px;padding-right:4px;white-space:nowrap;justify-content:center;">다시 만들기</button>' : '') +
-      '</div>' +
+      (_snsCh ? '' : '<button class="btn b-ghost" id="aiBlogFix" style="width:100%;margin-bottom:8px;justify-content:center;">AI로 고치기</button>') +
       (_stripOn ? '<div id="aiBlogStrip" style="height:84px;margin-bottom:8px;overflow:hidden;"></div>' : '') +
       '<div id="aiBlogPv" class="post-pv" style="display:none;height:calc(100vh - ' + (_snsOff + 46) + 'px);min-height:180px;"></div>' +
       '<textarea class="cust-memo" id="aiBlogOut" rows="14" style="width:100%;font-size:13px;line-height:1.6;' +
         'height:calc(100vh - ' + (_snsOff + 46) + 'px);min-height:180px;box-sizing:border-box;resize:none;">' + esc(text) + '</textarea>' +
       snsRow +
+      (_snsCh
+        ? '<div style="display:flex;gap:8px;margin-top:10px;">' +
+            '<button class="btn b-ghost" id="aiBlogCopy" style="flex:1;justify-content:center;">복사</button>' +
+            '<button class="btn b-ghost" id="aiBlogEdit" style="flex:1;justify-content:center;">고치기</button>'
+        :
       '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">' +
         '<button class="btn b-blue" id="aiBlogCopy" style="flex:2 1 auto;min-width:0;padding-left:4px;padding-right:4px;white-space:nowrap;justify-content:center;">📋 전체 복사</button>' +
         '<button class="btn b-ghost" id="aiBlogCopyPlain" style="flex:2 1 auto;min-width:0;padding-left:4px;padding-right:4px;white-space:nowrap;justify-content:center;">서식 없이 복사</button>' +
-        '<button class="btn b-ghost" id="aiBlogClose" style="flex:1 1 auto;min-width:0;padding-left:4px;padding-right:4px;white-space:nowrap;justify-content:center;">닫기</button>' +
+        '<button class="btn b-ghost" id="aiBlogClose" style="flex:1 1 auto;min-width:0;padding-left:4px;padding-right:4px;white-space:nowrap;justify-content:center;">닫기</button>') +
       '</div>', 858);
     // 결과 화면은 본문이 주인공 → 오버레이 위쪽 여백을 줄여 그만큼 글에 준다
     try { ov.style.paddingTop = '14px'; ov.style.paddingBottom = '14px'; } catch (e) {}
@@ -2874,7 +2888,6 @@
           마커가 그대로 남는다 — 그게 모바일에서 사진 자리를 알려주는 유일한 표시다.
        ⚠️ 편집으로 돌아올 때마다 다시 그린다. 글을 고치고 나면 사진 자리도 달라진다. */
     if (_stripOn) Preview.strip().then(function (html) { var b = ov.querySelector('#aiBlogStrip'); if (b) b.innerHTML = html; }).catch(function () {});
-    var _pvBtn = ov.querySelector('#aiBlogPvBtn');
     var _pvBox = ov.querySelector('#aiBlogPv');
     var _pvShown = false;
     function paintPreview() {
@@ -2889,16 +2902,13 @@
       var ta = document.getElementById('aiBlogOut');
       if (ta) ta.style.display = _pvShown ? 'none' : '';
       if (_pvBox) _pvBox.style.display = _pvShown ? '' : 'none';
-      if (_pvBtn) _pvBtn.textContent = _pvShown ? '✏️ 직접 고치기' : '🖼 사진으로 보기';   /* 2026-12-13 'AI로 고치기' 와 구분되게 이름 변경(사용자 요청) */
       paintPreview();
     }
-    if (_pvBtn) _pvBtn.onclick = function () { showPreview(!_pvShown); };
     /* 사진이 들어간 모습을 **먼저** 보여준다 — 사장님이 원한 게 그 화면이다.
        고치려면 버튼 한 번이면 된다. */
     if (_pvOn) showPreview(true);
     /* ★ 2026-12-13 일부만 고치기 — 글 고치기 화면에서 글자를 길게 눌러 골라 두면 그 부분을 같이 보낸다 */
-    var _fixBtn = ov.querySelector('#aiBlogFix');
-    if (_fixBtn) _fixBtn.onclick = function () {
+    function aiFix() {
       var ta = document.getElementById('aiBlogOut');
       if (!ta) return;
       openPartialFix(ta, function (newText, done, ask) {
@@ -2913,6 +2923,16 @@
         if (learnCtx && learnCtx.aiText) learnCtx.aiText = newText;
         paintPreview();
       });
+    }
+    var _fixBtn = ov.querySelector('#aiBlogFix'), _editBtn = ov.querySelector('#aiBlogEdit');
+    if (_fixBtn) _fixBtn.onclick = aiFix;
+    if (_editBtn) _editBtn.onclick = function () {
+      var list = [];
+      if (_pvOn && !_pvShown) list.push({ t: '사진과 함께 보기', d: '고친 글에 사진을 넣은 모습을 확인합니다', on: function () { showPreview(true); } });
+      else list.push({ t: '직접 고치기', d: '글을 눌러 바로 수정합니다', on: function () { showPreview(false); var ta = document.getElementById('aiBlogOut'); if (ta) ta.focus(); } });
+      list.push({ t: 'AI로 고치기', d: '고칠 내용을 적으면 AI가 그 부분만 수정합니다', on: aiFix });
+      if (tabs) list.push({ t: '다시 만들기', d: '이 글을 새로 만듭니다. AI 글작성 1회가 차감됩니다', on: redo });
+      openChoice('글 고치기', list);
     };
 
     // 견적 교정 학습: 사용자가 고친 견적서를 복사/공유/닫기 시점에 정답으로 저장
@@ -2936,10 +2956,9 @@
       var b = ov.querySelector('.aiTab[data-i="' + tabs.cur + '"]');
       if (b) b.textContent = tabName(tabs.items[tabs.cur]);
     }
-    var _redo = ov.querySelector('#aiBlogRedo');
-    if (_redo) _redo.onclick = async function () {
-      if (window.Subs && !Subs.gateAI('blog', 'aiBlogRedo')) return;
-      if (!confirm('이 글을 새로 만들까요?\nAI 글작성 1회가 차감되고, 지금 글은 저장된 글에 남습니다.')) return;
+    async function redo() {
+      if (window.Subs && !Subs.gateAI('blog', 'aiBlogEdit')) return;
+      if (!confirm('이 글을 새로 만들까요?\n지금 글은 저장된 글에 남습니다.')) return;
       var it = tabs.items[tabs.cur];
       it.text = document.getElementById('aiBlogOut').value;
       it.pid = postId = savePostToWork(chId, it.text, postId, mix) || postId;   // 고치던 내용까지 남긴다
@@ -2948,7 +2967,7 @@
       if (mix && window.MultiPost) MultiPost.end();
       if (ov.parentNode) ov.parentNode.removeChild(ov);
       openTab(tabs, tabs.cur);
-    };
+    }
     var close = function (next) {      // next: 옮겨 갈 탭 번호. 그 밖에는 닫기
       maybeLearnQuote();
       var _last = (document.getElementById('aiBlogOut') || {}).value || '';
@@ -3000,19 +3019,27 @@
       try { ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length); } catch (e) {}
       var ok = copyText(v);
       if (ok) markDone();
-      toast(ok ? '전체 복사되었습니다' : '복사 실패(텍스트를 길게 눌러 복사)', ok ? 'ok' : 'err');
+      toast(ok ? '복사되었습니다' : '복사 실패(텍스트를 길게 눌러 복사)', ok ? 'ok' : 'err');
     }
-    document.getElementById('aiBlogCopy').onclick = function () { maybeLearnQuote(); doCopy(document.getElementById('aiBlogOut').value); };
-    var _snsp = document.getElementById('aiBlogSnsPc');
-    if (_snsp) _snsp.onclick = function () {
-      SnsShare.openPc(chId, document.getElementById('aiBlogOut').value, markDone);
+    /* 블로그·SNS 는 ＃·＊＊ 같은 기호를 빼고 복사한다 — 붙여넣으면 글자로 보인다. 화면의 글과 사진 자리 표시는 그대로 둔다 */
+    document.getElementById('aiBlogCopy').onclick = function () {
+      maybeLearnQuote();
+      var v = document.getElementById('aiBlogOut').value;
+      doCopy(_snsCh ? stripMarkdown(v) : v);
     };
     var _sns = document.getElementById('aiBlogSns');
     if (_sns) _sns.onclick = function () {
       /* 화면에서 고친 내용을 그대로 보낸다 — 원본 text 가 아니라 textarea 값 */
-      SnsShare.open(chId, document.getElementById('aiBlogOut').value, markDone);
+      var go = function (fn) { return function () { SnsShare[fn](chId, document.getElementById('aiBlogOut').value, markDone); }; };
+      if (!_snsPc) { go('open')(); return; }
+      if (!_snsMo) { go('openPc')(); return; }
+      openChoice('어디에서 올릴까요?', [
+        { t: 'PC에서 올리기', d: '글과 사진이 함께 들어갑니다. PC에서 열 링크를 만듭니다', on: go('openPc') },
+        { t: '이 휴대폰에서 올리기', d: '사진을 갤러리에 저장하고 글을 붙여넣습니다', on: go('open') }
+      ]);
     };
-    document.getElementById('aiBlogCopyPlain').onclick = function () {
+    var _plain = document.getElementById('aiBlogCopyPlain');
+    if (_plain) _plain.onclick = function () {
       maybeLearnQuote();  // 서식 제거 전, 사용자가 고친 상태를 먼저 학습
       var plain = stripMarkdown(document.getElementById('aiBlogOut').value);
       document.getElementById('aiBlogOut').value = plain;
@@ -3030,12 +3057,19 @@
     var was = false;
     var rows = [{ folder: '', apt: apt, on: true, photos: photoInventory().total }];
     var base = (document.getElementById('workDate') || {}).value || today();
-    var note = '', loading = false, adding = false, seen = {};
+    var note = '', loading = false, adding = false, seen = {}, open = false;   // open: 「작업 추가」를 눌렀는가
     function sel() { return rows.filter(function (r) { return r.on; }); }
     function paint() {
       var many = sel().length > 1;
       if (many !== was) { was = many; onMode(many); }
       if (oneOnly) oneOnly.style.display = many ? 'none' : '';
+      if (!open) {
+        box.innerHTML = '<div style="display:flex;align-items:center;gap:8px;padding:10px 0;margin-bottom:12px;border-top:1px solid rgba(128,128,128,.18);border-bottom:1px solid rgba(128,128,128,.18);font-size:13px;">' +
+          '<span style="flex:1;min-width:0;"><b>' + esc(apt || '(작업명 미입력)') + '</b> · ' + (rows[0].photos ? '사진 ' + rows[0].photos + '장' : '사진 없음') + '</span>' +
+          '<button type="button" class="btn b-ghost b-xs" id="mixOpen">작업 추가</button></div>';
+        box.querySelector('#mixOpen').onclick = function () { open = true; load(base); };
+        return;
+      }
       box.innerHTML = '<label style="font-size:12px;color:var(--mu);font-weight:700;">글에 넣을 작업 (최대 ' + MultiPost.MAX_WORKS + '건)</label>' +
         '<div style="border:1px solid var(--bd,#d0d7de);border-radius:10px;padding:2px 10px;margin:4px 0 6px;">' +
         rows.map(function (r, i) {
@@ -3050,7 +3084,7 @@
         }).join('') + '</div>' +
         (loading ? '<div style="font-size:11px;color:var(--mu);margin-bottom:6px;">작업 목록을 불러오는 중...</div>' : '') +
         (note ? '<div style="font-size:11px;color:var(--mu);margin-bottom:6px;">' + esc(note) + '</div>' : '') +
-        (many ? '<div style="font-size:11px;color:var(--mu);margin-bottom:6px;line-height:1.6;">선택한 작업을 묶어 글 1편을 만듭니다. 사진은 합쳐서 최대 ' + MultiPost.MAX_PHOTOS + '장까지 작업별로 나누어 넣습니다. 글은 열린 작업에 저장됩니다.</div>' : '') +
+        (many ? '<div style="font-size:11px;color:var(--mu);margin-bottom:6px;line-height:1.6;">선택한 작업을 묶어 글 1편을 만듭니다. 사진은 합쳐서 최대 ' + MultiPost.MAX_PHOTOS + '장까지 작업별로 나누어 넣습니다. 글은 선택한 작업에 모두 저장됩니다.</div>' : '') +
         (adding ? '<input type="date" id="mixDate" class="cust-memo" style="width:100%;padding:8px;margin-bottom:10px;box-sizing:border-box;min-height:0;">'
                 : '<button type="button" class="btn b-ghost b-xs" id="mixAdd" style="margin-bottom:10px;">다른 날짜 작업 추가</button>');
       box.querySelectorAll('.mixChk').forEach(function (c) {
@@ -3081,13 +3115,14 @@
       } catch (e) { seen[date] = 0; note = '작업 목록을 불러오지 못했습니다'; console.warn('[MultiPost]', e && e.message); }
       loading = false; paint();
     }
-    load(base);
+    paint();
     return sel;
   }
 
   // ── 채널별 글 작성 다이얼로그 ──
   /* ★ 2026-12-24 플랫폼별 창 4개를 하나로 합쳤다. chId 를 주면 그 플랫폼만 고른 채로 열고,
        안 주면 마지막에 고른 플랫폼으로 연다. */
+  var QC_USED_LS = 'ai_qc_used';      // 현장 체크를 써 본 사람
   function openChannelWriter(chId) {
     var picks = SNS_KEYS.indexOf(chId) >= 0 ? [chId] : snsPick();
     var hasWork = false;
@@ -3096,20 +3131,25 @@
     /* 여러 작업 합치기 — 내 작업을 열었을 때만 */
     var _mixOn = !!(hasWork && window.MultiPost && MultiPost.available());
     var ov = overlayShell(
-      '<div style="font-size:16px;font-weight:800;margin-bottom:4px;display:flex;align-items:center;gap:6px;"><span>블로그·SNS 글쓰기</span></div>' +
+      '<div style="font-size:16px;font-weight:800;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;"><span>블로그·SNS 글쓰기</span>' + xBtn('aiBlogCancel') + '</div>' +
       (_mixOn ? ''   /* 아래 「글에 넣을 작업」 목록이 대신한다 */
         : hasWork
         ? '<div style="font-size:12px;color:var(--mu);margin-bottom:10px;">대상 작업: <b>' + (esc(apt) || '(작업명 미입력)') + '</b> · 작업탭에 열린 작업의 내용·사진으로 작성합니다.</div>'
         : '<div style="font-size:12px;color:#e06;margin-bottom:10px;">작업탭에 열린 작업이 없습니다. 달력에서 작업을 <b>열기</b>한 뒤 다시 시도하세요.</div>') +
-      quotaBadge('blog', 'AI 글작성') +
-      '<label style="font-size:12px;color:var(--mu);font-weight:700;">작성할 플랫폼</label>' +
-      '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:4px 0 12px;">' +
+      '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 12px;">' +
         SNS_KEYS.map(function (k) {
           return '<button type="button" class="snsPf" data-k="' + k + '" style="display:flex;align-items:center;justify-content:center;gap:6px;min-height:42px;border-radius:10px;font-size:13px;background:transparent;color:inherit;border:1px solid var(--bd,#d0d7de);">' +
             chIcon(k, 18) + '<span>' + CHANNELS[k].label + '</span></button>';
         }).join('') +
       '</div>' +
       (_mixOn ? '<div id="aiMixBox"></div>' : '') +
+      '<textarea class="cust-memo" id="aiBlogMemo" rows="3" aria-label="강조할 내용" placeholder="강조할 내용 (선택)  예) 곰팡이 심했던 점" style="width:100%;">' + esc((typeof workPostMemo !== 'undefined' && workPostMemo) ? workPostMemo : '') + '</textarea>' +
+      ((typeof workPostMemo !== 'undefined' && workPostMemo) ? '<div id="aiMemoHint" style="font-size:11px;color:var(--mu);margin-top:4px;">이전에 입력한 참고사항이 자동으로 채워졌습니다. 필요하면 수정하세요.</div>' : '') +
+      '<button class="btn b-blue" id="aiBlogGo" style="width:100%;justify-content:center;margin-top:12px;min-height:46px;"' + (hasWork ? '' : ' disabled') + '>글 만들기</button>' +
+      '<div style="text-align:center;margin-top:8px;"><div id="aiSnsCost" style="font-size:12px;color:var(--mu);margin-bottom:8px;"></div>' + quotaBadge('blog', 'AI 글작성') + '</div>' +
+      /* 글 구조·현장 체크·지침은 여기 접어 둔다. 쓰던 사람에게는 펼쳐서 보여 준다 */
+      '<button type="button" id="aiMoreBtn" style="width:100%;background:none;border:none;color:var(--mu);font-size:13px;padding:10px 0;cursor:pointer;"></button>' +
+      '<div id="aiMore" style="padding-top:6px;">' +
       /* 여러 작업일 때만 보인다 (2026-12-24) */
       (_mixOn
         ? '<div id="aiMixOnly" style="display:none;"><label style="font-size:12px;color:var(--mu);font-weight:700;">글 구조</label>' +
@@ -3143,18 +3183,18 @@
         }).join('') +
       '</div>' +
       '</div>' +
-      '<label style="font-size:12px;color:var(--mu);font-weight:700;">추가 메모 / 강조하고 싶은 점 (선택)</label>' +
-      '<textarea class="cust-memo" id="aiBlogMemo" rows="3" placeholder="예) 곰팡이 심했던 점, 알러지 가족이라 항균 강조" style="width:100%;margin-top:4px;">' + esc((typeof workPostMemo !== 'undefined' && workPostMemo) ? workPostMemo : '') + '</textarea>' +
-      ((typeof workPostMemo !== 'undefined' && workPostMemo) ? '<div id="aiMemoHint" style="font-size:11px;color:var(--mu);margin-top:4px;">이전에 입력한 참고사항이 자동으로 채워졌습니다. 필요하면 수정하세요.</div>' : '') +
-      '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">' +
-        '<button class="btn b-blue" id="aiBlogGo" style="flex:1;"' + (hasWork ? '' : ' disabled') + '>글 생성</button>' +
-        '<button class="btn b-ghost" id="aiBlogGuide">지침 편집</button>' +
-        '<button class="btn b-ghost" id="aiBlogCancel">취소</button>' +
-      '</div>' +
-      '<div id="aiSnsCost" style="font-size:11px;color:var(--mu);margin-top:6px;"></div>', 856);
+      '<button class="btn b-ghost" id="aiBlogGuide" style="width:100%;justify-content:center;">지침 편집</button>' +
+      '</div>', 856);
     var close = function () { if (ov && ov.parentNode) ov.parentNode.removeChild(ov); };
     ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
     document.getElementById('aiBlogCancel').onclick = close;
+    var _more = ov.querySelector('#aiMore'), _moreBtn = ov.querySelector('#aiMoreBtn');
+    function showMore(on) {
+      _more.style.display = on ? '' : 'none';
+      _moreBtn.textContent = '자세히 설정 ' + (on ? '▴' : '▾');
+      _moreBtn.setAttribute('aria-expanded', on);
+    }
+    _moreBtn.onclick = function () { showMore(_more.style.display === 'none'); };
     document.getElementById('aiBlogGuide').onclick = function () {
       if (picks.length === 1) openChannelGuideline(picks[0]); else openGuidePicker(picks.length ? picks : SNS_KEYS);
     };
@@ -3168,7 +3208,7 @@
         b.style.fontWeight = on ? '800' : '500';
         b.style.opacity = on ? '1' : '.55';
       });
-      document.getElementById('aiBlogGo').textContent = picks.length > 1 ? picks.length + '개 글 생성' : '글 생성';
+      document.getElementById('aiBlogGo').textContent = picks.length > 1 ? '글 ' + picks.length + '개 만들기' : '글 만들기';
       document.getElementById('aiSnsCost').textContent = picks.length ? 'AI 글작성 ' + needCount() + '회가 차감됩니다' + (picks.length > 1 && needCount() === 2 ? ' (블로그 1회, 나머지 1회)' : '') : '플랫폼을 1개 이상 선택해 주세요';
     }
     ov.querySelectorAll('.snsPf').forEach(function (b) {
@@ -3186,8 +3226,12 @@
       _mixSt.value = mixPick(); if (!_mixSt.value) _mixSt.value = 'auto';
       _mixSt.onchange = function () { try { localStorage.setItem(MIX_PICK_LS, _mixSt.value); } catch (e) {} };
     }
-    /* 작업 목록이 길어지면 맨 아래 [글 생성] 이 하단 탭에 가려진다 — 끝까지 올릴 수 있게 여백을 준다 */
-    if (_mixOn) ov.style.paddingBottom = 'calc(96px + var(--sa-bottom,0px))';
+    /* 접힌 설정에 자동이 아닌 값이 들어 있으면 모르고 쓰게 된다 → 펼쳐 둔다 */
+    var _used = false;
+    try { _used = !!localStorage.getItem(QC_USED_LS); } catch (e) {}
+    showMore(_used || _stSel.value !== 'auto' || !!(_mixSt && _mixSt.value !== 'auto'));
+    /* 펼치면 아래쪽이 하단 탭에 가려진다 — 끝까지 올릴 수 있게 여백을 준다 */
+    ov.style.paddingBottom = 'calc(96px + var(--sa-bottom,0px))';
     var _mixSel = _mixOn ? mountMixPicker(ov.querySelector('#aiMixBox'), ov.querySelector('#aiOneOnly'), apt, function (many) {
       /* 추가 메모 칸에는 열린 작업의 메모가 채워져 있다. 여러 작업이면 그 메모는 작업별로 따로
          전달하므로(multi_post.js) 칸에서 빼고, 1건으로 돌아오면 다시 채운다. 직접 적은 글은 지키지 않으면 안 된다. */
@@ -3242,7 +3286,9 @@
       /* 여러 작업 글의 메모는 글 전체에 대한 것이라 열린 작업에 남기지 않는다 */
       if (!many) try { workPostMemo = memo; if (typeof sessionAutoSave === 'function') sessionAutoSave(); } catch (e) {}
       var steps = openSteps('글을 만드는 중입니다', picks, true);
-      var job = { on: steps.set, memo: memo, checks: many ? '' : quickChecksText(), paid: {} }, chs = picks.slice(), res = null, bad = null;
+      var job = { on: steps.set, memo: memo, checks: many ? '' : quickChecksText(), paid: {} };
+      if (job.checks) { try { localStorage.setItem(QC_USED_LS, '1'); } catch (e) {} }
+      var chs = picks.slice(), res = null, bad = null;
       try {
         if (many) job.works = await MultiPost.loadWorks(sel);
         bad = await checkIndustry(job);

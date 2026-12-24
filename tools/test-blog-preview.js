@@ -150,9 +150,9 @@ const imgs = (h) => (h.match(/<img[^>]*src="([^"]*)"/g) || [])
   console.log('\n[3] 복사되는 글에는 마커가 남아야 한다');
 
   await chk('미리보기는 textarea 를 건드리지 않는다', () => {
-  /* 미리보기 코드 구간만 본다 — '서식 없이 복사'가 textarea 를 다시 쓰는 건 예전부터 있던
+  /* 미리보기 코드 구간만 본다 — 견적서의 '서식 없이 복사'가 textarea 를 다시 쓰는 건 예전부터 있던
      기능이고 마커를 지우지 않는다(stripMarkdown 은 서식 기호만 건드린다). */
-  const from = aiSrc.indexOf('var _pvBtn = ov.querySelector');
+  const from = aiSrc.indexOf('function paintPreview()');
   const to = aiSrc.indexOf('if (_pvOn) showPreview(true)');
   must(from > 0 && to > from, '미리보기 코드 구간을 못 찾았습니다 (검사 기준이 낡았습니다)');
   const blk = aiSrc.slice(from, to);

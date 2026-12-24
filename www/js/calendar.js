@@ -517,9 +517,38 @@
     setCalLoading(false);
     renderCalendarGrid();
     if (_selDate) renderDayDetail(_selDate);
+    renderFirstWork();
     // 인접 달 경계 칸 점은 메인 렌더 후 조용히 채움
     _boundaryKey = '';   // 달이 바뀌었을 수 있으므로 다시 로드하게 함
     loadBoundaryMonths();
+  }
+
+  /* ★ 2026-12-24 작업이 한 건도 없는 사람에게만 「첫 작업 만들기」를 보여 준다 (사용자 결정)
+       · 저장 폴더에 날짜 폴더가 하나라도 있으면 쓰던 사람이다 → 기억해 두고 다시 찾지 않는다
+       · 폴더를 못 읽으면 '없음' 으로 보지 않는다 — 쓰던 사람에게 빈 앱처럼 보이면 안 된다 */
+  var HAS_WORK_LS = 'ac_has_work';
+  async function _hasAnyWork() {
+    try { if (localStorage.getItem(HAS_WORK_LS)) return true; } catch (e) {}
+    var yes = (_calItems || []).some(function (it) { return it && (it.type === 'work' || it.type === 'shared'); });
+    if (!yes) {
+      if (typeof photoFolderHandle === 'undefined' || !photoFolderHandle) return true;
+      try {
+        for await (var en of photoFolderHandle.values()) {
+          if (en.kind === 'directory' && /^\d{4}-\d{2}-\d{2}/.test(en.name)) { yes = true; break; }
+        }
+      } catch (e) { return true; }
+    }
+    if (yes) { try { localStorage.setItem(HAS_WORK_LS, '1'); } catch (e) {} }
+    return yes;
+  }
+  async function renderFirstWork() {
+    var has = await _hasAnyWork(), box = document.getElementById('calFirst');
+    if (!box) return;
+    box.hidden = has;
+    if (has) { box.innerHTML = ''; return; }
+    if (box.firstChild) return;
+    box.innerHTML = '<p>등록된 작업이 없습니다</p><button type="button" class="btn b-blue" id="calFirstBtn">첫 작업 만들기</button>';
+    box.querySelector('#calFirstBtn').onclick = function () { if (typeof switchTab === 'function') switchTab('work'); };
   }
 
   /* ══════════════════════════════════════════
@@ -703,6 +732,7 @@
           '<span class="cal-grab-tx">⌄</span>' +
         '</div>' +
         '<div class="cal-revenue" id="calRevenue"></div>' +
+        '<div class="cal-first" id="calFirst" hidden></div>' +
         '<div class="cal-detail" id="calDetail" style="display:none;"></div>' +
         '<div class="cal-swipe-hint" id="calSwipeHint"><span>⬆️ 위로 밀어 목록 보기</span></div>' +
       '</div>';

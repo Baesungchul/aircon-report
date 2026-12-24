@@ -156,7 +156,7 @@
         if (fireAt > horizon) return;        // 너무 먼 미래
         var id = hashId(w.folderName || w.workId || (w.date + '_' + st));
         if (seen[id]) return; seen[id] = 1;
-        var title = w.apt || (w.workType === 'facility' ? '공용시설 작업' : '작업');
+        var title = w.apt || '작업';
         var lm = Notify.leadMin();
         var body = (lm > 0)
           ? (st + ' 작업 시작 ' + (lm >= 1440 ? Math.round(lm / 1440) + '일' : (lm >= 60 ? Math.round(lm / 60) + '시간' : lm + '분')) + ' 전입니다')

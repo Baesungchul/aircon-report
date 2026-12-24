@@ -1309,7 +1309,7 @@ function renderCustomerCard(c) {
       const more = zones.length > 2 ? ` +${zones.length - 2}` : '';
       unitInfo = `${shown}${more}`;
     } else {
-      unitInfo = '공용시설';
+      unitInfo = '여러 호수';
     }
   } else {
     const unit = lastWork?.unit || '';

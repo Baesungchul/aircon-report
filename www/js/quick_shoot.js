@@ -13,7 +13,7 @@
 (function () {
   'use strict';
   var Q = window.QuickShoot = {};
-  var AUTO = /^\d{1,2}월 \d{1,2}일 작업( \d+)?$/, OK_LS = 'ac_autoname_ok', busy = false;
+  var AUTO = /^\d{1,2}월 \d{1,2}일 작업( \d+)?$/, OK_LS = 'ac_autoname_ok', busy = false, saving = false;
 
   function toast(m, k) { if (typeof showToast === 'function') showToast(m, k); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -64,6 +64,41 @@
       : (typeof currentFolderName !== 'undefined' && currentFolderName === x.folder));
   }
 
+  /* 저장이 다 될 때까지 화면을 막고 기다린다(그 사이 다른 작업이 열리면 저장 내용이 섞인다). 성공하면 true
+     limit: 이 시간(ms)을 넘으면 기다리지 않는다. 0 이면 끝까지 기다린다 */
+  async function saveNow(msg, limit) {
+    if (typeof showOverlay === 'function') showOverlay(msg);
+    var r = null;
+    try {
+      var job = saveToFolder({ auto: true, force: true, silent: true });
+      r = limit ? await Promise.race([job, sleep(limit).then(function () { return { skipped: true, slow: true }; })]) : await job;
+    } catch (e) { console.warn('[사진 찍기] 저장 실패', e); r = { skipped: true }; }
+    if (typeof hideOverlay === 'function') hideOverlay();
+    if (r && (r.skipped || r.failed)) return r;
+    return quickSnapshot() === _lastSaveSnapshot ? true : { skipped: true };
+  }
+
+  /* 촬영을 마치고 저장하는 중에 다시 누르면 무시하지 않고, 저장이 된 뒤에 이어서 연다 */
+  async function savedShots() { while (saving) await sleep(50); }
+
+  /* 「사진 찍기」 카메라를 닫으면 바로 저장한다 (2026-12-25 사용자 승인). 찍은 사진이 없으면 부르지 않는다 */
+  Q.saveShots = async function (u) {
+    if (saving) return;
+    saving = true;
+    try {
+      await sleep(120);                                    // 마지막 사진이 작업에 들어갈 때까지
+      if (!await waitSaved()) return;
+      if (!u || units.indexOf(u) < 0) return;              // 그 사이 다른 작업이 열렸다
+      if (!photoFolderHandle) return;                      // 저장 폴더가 없으면 예전처럼 「저장」을 눌러 이름을 정한다
+      var w = document.getElementById('workerName');
+      if (w && !w.value.trim() && window.WorkerCombo) w.value = WorkerCombo.defaultName() || '';
+      var r = await saveNow('사진을 저장하는 중입니다', window._borrowedShare ? 15000 : 0);
+      if (r === true) toast('사진을 저장했습니다', 'ok');
+      else if (r.slow) toast('통신이 느려 사진을 계속 올리는 중입니다. 잠시 후 저장을 눌러 확인해 주세요', 'err');
+      else if (!r.left && !r.failed) toast('사진을 저장하지 못했습니다. 저장을 눌러 주세요', 'err');
+    } finally { saving = false; }
+  };
+
   /* 다른 작업으로 넘어가기 전에, 열려 있는 작업의 저장하지 않은 내용을 먼저 저장한다. 넘어가면 안 되면 false.
      ☠️ 공유 작업은 열리는 순간 화면을 통째로 바꾸고 아무것도 묻지 않는다 → 여기서 막지 않으면 찍은 사진이 사라진다.
      ☠️ 뒤에서 저장하지 않고 다 저장한 뒤에 넘어간다 — 그래야 공유 작업 사진이 원래 작업으로 올라간다. */
@@ -81,16 +116,10 @@
       return true;
     }
     if (changed && !confirm('저장하지 않은 작업이 있습니다.\n\n' + (aptEl().value || u0.name) + ' (사진 ' + n + '장)\n\n[확인] 저장하고 진행\n[취소] 돌아가기')) return false;
-    if (typeof showOverlay === 'function') showOverlay('저장하는 중입니다');
-    var r = null;
-    try {
-      var job = saveToFolder({ auto: true, force: true, silent: true });
-      /* 공유 작업은 통신이 끊기면 올리기가 돌아오지 않는다 → 시간을 정해 두고, 넘으면 이동하지 않는다 */
-      r = bs ? await Promise.race([job, sleep(20000 + n * 5000).then(function () { return { skipped: true }; })]) : await job;
-    } catch (e) { console.warn('[사진 찍기] 저장 실패', e); r = { skipped: true }; }
-    if (typeof hideOverlay === 'function') hideOverlay();
-    if ((r && r.skipped) || quickSnapshot() !== _lastSaveSnapshot) {
-      if (!(r && r.left)) toast('저장하지 못해 이동하지 않았습니다. 저장을 눌러 확인해 주세요', 'err');
+    /* 공유 작업은 통신이 끊기면 올리기가 돌아오지 않는다 → 시간을 정해 두고, 넘으면 이동하지 않는다 */
+    var r = await saveNow('저장하는 중입니다', bs ? 20000 + n * 5000 : 0);
+    if (r !== true) {
+      if (!r.left && !r.failed) toast('저장하지 못해 이동하지 않았습니다. 저장을 눌러 확인해 주세요', 'err');
       return false;
     }
     return true;
@@ -135,9 +164,13 @@
     if (openedIs(x)) shootCurrent();
   }
 
+  /* 스케줄 카드의 「촬영」 — 고르는 창 없이 그 작업을 바로 찍는다 */
+  Q.shoot = function (x) { return run(function () { return openThen(x); }); };
+
   Q.start = async function () {
     if (busy) return;
     busy = true;
+    await savedShots();
     var wait = setTimeout(function () { wait = 0; if (typeof showOverlay === 'function') showOverlay('오늘 작업을 확인하는 중입니다'); }, 300);
     var ready = function () { if (wait) clearTimeout(wait); else if (typeof hideOverlay === 'function') hideOverlay(); wait = 1; };
     try {
@@ -164,7 +197,7 @@
   async function run(fn) {
     if (busy) return;
     busy = true;
-    try { await fn(); } catch (e) { console.warn('[사진 찍기]', e); toast('카메라를 열지 못했습니다: ' + ((e && e.message) || ''), 'err'); }
+    try { await savedShots(); await fn(); } catch (e) { console.warn('[사진 찍기]', e); toast('카메라를 열지 못했습니다: ' + ((e && e.message) || ''), 'err'); }
     finally { busy = false; }
   }
 

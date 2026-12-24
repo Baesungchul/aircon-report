@@ -1978,6 +1978,16 @@ body[data-fs="5"] .cust-card-actions{gap:4px;}
 .cust-card-info .cust-phone{ color:var(--ac2); font-weight:600; white-space:nowrap; }
 .cust-card-bottom .cust-card-actions{ display:flex; gap:6px; width:100%; }
 .cust-card-bottom .cust-card-actions .cust-card-btn{ flex:1; justify-content:center; }
+/* 버튼이 4~5개라 좁은 화면에서는 줄어들 수 있어야 한다 */
+.cust-card-bottom .cust-card-actions .cust-card-btn{ flex-shrink:1; min-width:0; padding:0 4px; }
+.cust-card-bottom .cust-card-actions .btn-tx{ white-space:nowrap; }
+body[data-fs="4"] .cust-card-actions:has(> :nth-child(5)) .cust-card-btn .btn-tx,
+body[data-fs="5"] .cust-card-actions:has(> :nth-child(5)) .cust-card-btn .btn-tx{ font-size:8px; }
+@media (max-width:370px){
+  .cust-card-bottom .cust-card-actions .cust-card-btn{ flex-direction:column; gap:3px; height:46px; }
+}
+.cust-card-bottom .cust-card-actions:has(> :nth-child(5)) .cust-card-btn{ flex-direction:column; gap:3px; height:46px; padding:0 1px; }
+.cal-card-shoot{ color:var(--ac); border-color:var(--ac); }
 
 
 /* ═══ 복구: 순서편집·작업기록 모달 + 보고서 업체정보 (보고서테마 교체 시 누락분) ═══ */

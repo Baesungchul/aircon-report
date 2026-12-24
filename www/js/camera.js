@@ -448,6 +448,7 @@
     if (ctx.multi) {
       /* ☠️ 찍는 사이 다른 작업이 열렸으면 넣지 않는다 — 번호(uid)가 같은 남의 호수에 들어갈 수 있다 */
       if (!ctx.unit || curUnit() !== ctx.unit) {
+        ctx.shots = 0;          // 다른 작업이 열려 있다 — 그 작업을 저장하면 안 된다
         close();
         if (typeof showToast === 'function') showToast('작업이 바뀌어 촬영을 중단했습니다', 'err');
         return;
@@ -461,6 +462,7 @@
         if (ctx) updateMulti();
       }, 60);
       _m.side = _m.type;
+      _m.shots = (_m.shots || 0) + 1;
       return;
     }
 
@@ -480,6 +482,7 @@
   }
 
   function close() {
+    const _shots = ctx && ctx.multi ? (ctx.shots || 0) : 0, _unit = ctx && ctx.unit;
     stopStream();
     stopClock();
     if (rotUnlocked) setRotation(false);  // ★ 카메라를 닫으면 항상 세로 고정으로
@@ -488,6 +491,8 @@
     if (overlayEl) overlayEl.style.display = 'none';
     ctx = null;
     capturing = false;
+    /* 이어 찍기를 마치면(완료·×·뒤로가기 모두) 바로 저장한다 */
+    if (_shots && window.QuickShoot) QuickShoot.saveShots(_unit);
   }
 
   // 카메라가 열려있는지 (뒤로가기 처리에서 사용)

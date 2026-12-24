@@ -523,6 +523,11 @@
   }
 
   /* 「사진 찍기」(quick_shoot.js)가 쓴다 — 보고 있는 달과 관계없이 오늘 작업을 새로 읽는다 */
+  function _shootItem(it) {
+    var d = it.data, sh = it.type === 'shared';
+    return { it: it, shared: sh, folder: sh ? '' : d.folderName, title: _itemTitle(it), time: _itemStart(it) || '',
+      sub: sh ? (d.partnerName || '') : _workTargetOf(d), photos: d.totalPhotos || 0 };
+  }
   window.__calTodayWorks = async function () {
     var day = (typeof kstDateStr === 'function') ? kstDateStr() : _localizedNow().ymd, month = day.slice(0, 7);
     var items = _withShared((await scanFoldersDirect(month)) || [], month);
@@ -531,11 +536,7 @@
       var ov = it.type === 'work' ? _ovOf(it.data) : null, d = (ov && ov.date) || it.data.date || '';
       return d === day || (d < day && String((ov && ov.endDate) || it.data.endDate || '') >= day);
     }).sort(function (a, b) { return String(_itemStart(a) || '99').localeCompare(String(_itemStart(b) || '99')); })
-      .map(function (it) {
-        var d = it.data, sh = it.type === 'shared';
-        return { it: it, shared: sh, folder: sh ? '' : d.folderName, title: _itemTitle(it), time: _itemStart(it) || '',
-          sub: sh ? (d.partnerName || '') : _workTargetOf(d), photos: d.totalPhotos || 0 };
-      });
+      .map(_shootItem);
   };
   window.__calOpenItem = function (it) {
     if (it.type === 'work') return openWorkFromCalendar(it);
@@ -2819,6 +2820,7 @@
                     _postsBadge(w) +
                   '</div>' +
                   '<div class="cust-card-actions">' +
+                    '<button class="cust-card-btn cal-card-shoot" data-widx="' + i + '" title="사진 찍기"><span class="btn-ic">📷</span><span class="btn-tx">촬영</span></button>' +
                     '<button class="cust-card-btn cal-card-open" data-widx="' + i + '" title="작업 열기"><span class="btn-ic">📂</span><span class="btn-tx">열기</span></button>' +
                     '<button class="cust-card-btn cal-card-info" data-widx="' + i + '" title="상세 보기 / 수정"><span class="btn-ic">📄</span><span class="btn-tx">상세</span></button>' +
                     '<button class="cust-card-btn cal-card-del" data-widx="' + i + '" title="삭제"><span class="btn-ic">🗑️</span><span class="btn-tx">삭제</span></button>' +
@@ -2855,6 +2857,7 @@
                   _postsBadge(sw) +
                 '</div>' +
                 '<div class="cust-card-actions">' +
+                  '<button class="cust-card-btn cal-card-shoot" data-widx="' + i + '" title="사진 찍기"><span class="btn-ic">📷</span><span class="btn-tx">촬영</span></button>' +
                   '<button class="cust-card-btn cal-shared-open" data-sidx="' + i + '" title="열기"><span class="btn-ic">📂</span><span class="btn-tx">열기</span></button>' +
                   '<button class="cust-card-btn cal-shared-edit" data-sidx="' + i + '" title="상세 보기 / 수정"><span class="btn-ic">📄</span><span class="btn-tx">상세</span></button>' +
                   _takeBtnHtml(sw, sMine, 'data-sidx', i) +
@@ -2953,6 +2956,13 @@
     });
 
     /* ★ 카드 버튼(열기/정보/삭제): 패널 갱신 때마다 새 노드에 직접 바인딩 */
+    panel.querySelectorAll('.cal-card-shoot').forEach(function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var it = items[parseInt(btn.getAttribute('data-widx'))];
+        if (it && window.QuickShoot) QuickShoot.shoot(_shootItem(it));
+      });
+    });
     panel.querySelectorAll('.cal-card-open').forEach(function (btn) {
       btn.addEventListener('click', function (e) {
         e.stopPropagation();

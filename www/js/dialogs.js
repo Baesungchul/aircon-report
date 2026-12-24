@@ -223,10 +223,14 @@ async function saveToFolder(opts) {
   // ★ 공유 작업(빌려보기) 저장 - 일반 로컬 폴더 저장을 건너뛰고
   //   원본 소유자의 클라우드 항목에 새 사진만 병합("같은 작업에 진짜 보태기")
   if (typeof window !== 'undefined' && window._borrowedShare && window._borrowedShare.workId) {
+    const _bs0 = window._borrowedShare, _u0 = units;
     try {
       const result = (typeof CloudPhotoSync !== 'undefined' && CloudPhotoSync.saveBorrowedPhotos)
         ? await CloudPhotoSync.saveBorrowedPhotos(units)
         : { uploaded: 0 };
+      /* 올리는 동안 다른 작업이 열렸으면 여기서 멈춘다 — 아래는 화면의 값을 읽고 '저장됨' 으로 표시하므로
+         그대로 가면 새로 연 작업이 저장된 것으로 잘못 처리된다 */
+      if (units !== _u0 || window._borrowedShare !== _bs0) return { borrowed: true, uploaded: result && result.uploaded, moved: true };
       /* ⭐ 2026-08-13: 공유 작업 저장이 '사진만' 올리고 있었다.
          그래서 작업탭에서 작업자나 작업일자를 바꿔도 어디에도 반영되지 않았다
          (스케줄 상세창에서 바꾸면 되는데 작업탭에서는 안 되던 이유).
@@ -284,7 +288,8 @@ async function saveToFolder(opts) {
       const _left = units.reduce((s, u) => s + [].concat(u.before || [], u.after || [], ...(u.specials || []).map(x => x.photos || []))
         .filter(p => p && p.dataUrl && !p.savedToFolder && !p._cloudUploaded && !p._borrowedIncoming).length, 0);
       if (_left) {
-        showToast(`사진 ${_left}장을 공유 작업에 올리지 못했습니다. 통신 상태를 확인하고 다시 저장해 주세요`, 'err');
+        showToast(result && result.busy ? '사진을 올리는 중입니다. 잠시 후 다시 저장해 주세요'
+          : `사진 ${_left}장을 공유 작업에 올리지 못했습니다. 통신 상태를 확인하고 다시 저장해 주세요`, 'err');
         return { skipped: true, reason: 'borrowed_upload_incomplete', left: _left };
       }
       if (typeof quickSnapshot === 'function') _lastSaveSnapshot = quickSnapshot();
@@ -644,17 +649,19 @@ async function saveToFolder(opts) {
   // hideOverlay 불필요 (오버레이 없음)
 
   // ★ 저장 성공 시 dirty 해제 + 스냅샷 갱신
-  if (sessionFileSaved) {
+  /* ☠️ 2026-12-25 사진을 다 쓰지 못했으면 '저장됨' 으로 두지 않는다(저장 공간 부족 등).
+       예전엔 저장된 것으로 처리해서, 다른 작업으로 넘어가면 못 쓴 사진이 조용히 사라졌다. */
+  if (sessionFileSaved && !failed) {
     _dataDirty = false;
     _lastSaveSnapshot = quickSnapshot();
   }
 
   // 결과 토스트
   if (sessionFileSaved) {
-    if (isAutoSave) {
+    if (failed > 0) {
+      showToast(`사진 ${failed}장을 저장하지 못했습니다. 저장 공간을 확인하고 다시 저장해 주세요`, 'err');
+    } else if (isAutoSave) {
       console.log(`💾 자동 저장 완료 - 신규 ${saved}장 저장, ${skippedPhotos}장 스킵`);
-    } else if (failed > 0) {
-      showToast(`사진 ${failed}장을 저장하지 못했습니다`, 'err');
     } else if (!isSilent) {
       /* ☠️ 2026-09-08 — 손으로 누른 저장에는 반드시 답을 준다(사용자 지적).
            2026-09-07 팝업 정리 때 "성공은 화면이 보여준다"는 기준으로 뺐는데,
@@ -693,6 +700,8 @@ async function saveToFolder(opts) {
       showToast('저장 실패: 작업 정보를 저장하지 못했습니다', 'err');
     }
   }
+  if (!sessionFileSaved) return { skipped: true, reason: 'write_error' };
+  if (failed) return { failed: failed };
 }
 
 function openSaveDialog() {

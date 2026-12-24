@@ -58,12 +58,12 @@ function bindAll() {
           wrap.innerHTML = `
             <div style="position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:1700;display:flex;align-items:center;justify-content:center;padding:16px;" id="modeBlockOverlay">
               <div style="background:var(--sf);border-radius:14px;padding:20px;max-width:400px;width:100%;">
-                <div style="font-size:16px;font-weight:800;margin-bottom:8px;">🏠 가정용으로 변경 불가</div>
+                <div style="font-size:16px;font-weight:800;margin-bottom:8px;">「1곳」으로 바꿀 수 없습니다</div>
                 <div style="font-size:13px;color:var(--mu);line-height:1.7;margin-bottom:16px;">
                   현재 <b style="color:var(--tx);">${units.length}개</b> 영역이 입력되어 있습니다.<br>
-                  가정용은 <b style="color:var(--tx);">1호수만</b> 가능합니다.<br><br>
+                  「1곳」에는 <b style="color:var(--tx);">호수 1개</b>만 넣을 수 있습니다.<br><br>
                   영역을 <b style="color:var(--dn);">1개만 남기고 삭제</b>하면<br>
-                  가정용으로 변경할 수 있습니다.
+                  「1곳」으로 바꿀 수 있습니다.
                 </div>
                 <button class="btn b-ghost" style="width:100%;justify-content:center;" id="modeBlockClose">확인</button>
               </div>
@@ -2721,7 +2721,7 @@ function applyWorkTypeUI() {
     if (newName) {
       newName.disabled = lock;
       newName.placeholder = lock
-        ? '가정용은 1호수만 (모드 변경 가능)'
+        ? '호수를 더 넣으려면 「여러 호수」 선택'
         : '호수 추가 (예: 101동 201호)';
     }
     if (btnAdd) btnAdd.disabled = lock;
@@ -2763,15 +2763,15 @@ function showHouseholdLimitDialog() {
   const html = `
     <div style="position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:1700;display:flex;align-items:center;justify-content:center;padding:16px;" id="houseLimitOverlay">
       <div style="background:var(--sf);border-radius:14px;padding:20px;max-width:420px;width:100%;">
-        <div style="font-size:16px;font-weight:800;margin-bottom:6px;">🏠 가정용은 1호수만 가능합니다</div>
+        <div style="font-size:16px;font-weight:800;margin-bottom:6px;">「1곳」에는 호수 1개만 넣을 수 있습니다</div>
         <div style="font-size:12px;color:var(--mu);margin-bottom:14px;line-height:1.6;">
-          여러 호수가 필요한 경우:<br>
-          • 다른 가정 작업이면 → <b>새 작업</b>으로 분리<br>
-          • 한 고객의 여러 영역이면 → <b>공용시설 모드</b>
+          호수를 더 넣으려면:<br>
+          • 고객이 다르면 → <b>새 작업</b>으로 분리<br>
+          • 고객이 같으면 → <b>여러 호수</b>로 변경
         </div>
         <div style="display:flex;flex-direction:column;gap:8px;">
           <button class="btn b-orange" id="hlNewWork" style="width:100%;justify-content:center;">🆕 새 작업 만들기</button>
-          <button class="btn b-blue" id="hlChangeMode" style="width:100%;justify-content:center;">🏢 공용시설 모드로 변경</button>
+          <button class="btn b-blue" id="hlChangeMode" style="width:100%;justify-content:center;">「여러 호수」로 변경</button>
           <button class="btn b-ghost" id="hlCancel" style="width:100%;justify-content:center;">취소</button>
         </div>
       </div>

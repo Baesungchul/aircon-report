@@ -39,6 +39,13 @@ chk('공유 작업에 올리지 못한 사진이 있으면 저장 완료로 처�
 chk('이어 찍기 중 작업이 바뀌면 사진을 넣지 않는다', () => {
   must(/curUnit\(\) !== ctx\.unit/.test(cam) && /findU\(_m\.uid\) === _m\.unit/.test(cam));
 });
+chk('이어 찍기를 마치면 저장하고, 작업이 바뀐 경우에는 저장하지 않는다', () => {
+  must(/if \(_shots && window\.QuickShoot\) QuickShoot\.saveShots\(_unit\)/.test(cam) && /ctx\.shots = 0;[^\n]*\n\s*close\(\)/.test(cam));
+  must(/units\.indexOf\(u\) < 0\) return/.test(src));
+});
+chk('사진을 다 쓰지 못했으면 저장된 것으로 처리하지 않는다', () => {
+  must(/if \(sessionFileSaved && !failed\) \{/.test(rd('js/dialogs.js')));
+});
 chk('아래 버튼 줄만큼 달력 바닥을 비운다', () => {
   const n = +(cal.match(/var _BOTTOM = (\d+);/) || [])[1];
   must(n && css.indexOf('.rd-body.cal-mode{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 14px ' + n + 'px') >= 0, 'calendar.js _BOTTOM 과 styles.css 가 다릅니다');

@@ -238,11 +238,11 @@
     if (!_plugin()) { _toast('갤러리 플러그인 미등록 (재빌드 필요)', 'err'); return; }
     if (typeof units === 'undefined' || !Array.isArray(units)) { _toast('작업 정보를 찾을 수 없습니다', 'err'); return; }
     const u = units.find(function (x) { return x && x.id === uid; });
-    if (!u) { _toast('호수를 찾을 수 없습니다', 'err'); return; }
+    if (!u) { _toast('장소를 찾을 수 없습니다', 'err'); return; }
 
     let total = (u.before || []).length + (u.after || []).length;
     for (const sp of (u.specials || [])) total += (sp.photos || []).length;
-    if (total === 0) { _toast('이 호수에 저장할 사진이 없습니다', 'err'); return; }
+    if (total === 0) { _toast('이 장소에 저장할 사진이 없습니다', 'err'); return; }
 
     const album = workAlbumName();
     const num = (typeof getWorkNumberForUnit === 'function') ? getWorkNumberForUnit(u)

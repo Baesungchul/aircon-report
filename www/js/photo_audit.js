@@ -126,7 +126,7 @@
       if (verdict !== 'ok' && verdict !== 'empty') anyDiff = true;
 
       rows.push({
-        ui: ui, name: u.name || ('호수' + (ui + 1)),
+        ui: ui, name: u.name || ('장소' + (ui + 1)),
         folder: wd ? wd.name : null, folderNum: wd ? wd.num : null,
         recWorkNum: parseInt(String(u.workNum || (ui + 1)), 10),
         recBefore: recB, actBefore: actB,
@@ -379,7 +379,7 @@
 
     var head =
       '<div style="background:var(--bg2,rgba(255,255,255,.05));border-radius:10px;padding:12px;margin-bottom:10px;font-size:13px;line-height:1.8;">' +
-        '작업 <b>' + rep.works.length + '</b>건 · 호수 <b>' +
+        '작업 <b>' + rep.works.length + '</b>건 · 장소 <b>' +
           (cnt.lost + cnt.partial + cnt.drift + cnt.empty + cnt.ok) + '</b>개<br>' +
         '기록 <b>' + recSum + '</b>장 · 실제 <b>' + actSum + '</b>장' +
         (recSum !== actSum ? ' <span style="color:#e0574a;">(' + (actSum - recSum) + ')</span>' : '') +
@@ -429,7 +429,7 @@
         '</div>' +
         '<div style="font-size:12px;color:var(--mu);line-height:1.6;margin-bottom:12px;">' +
           '폴더에 <b>실제로 있는 사진</b>과 앱에 <b>기록된 개수</b>를 비교합니다. 검사는 읽기만 하므로 안전합니다.<br>' +
-          '<b>개수만 교정</b>은 사진이 남아 있는 호수만 손봅니다. 파일이 0장인 “유실 의심”은 단서 보존을 위해 건드리지 않습니다. ' +
+          '<b>개수만 교정</b>은 사진이 남아 있는 장소만 손봅니다. 파일이 0장인 “유실 의심”은 단서 보존을 위해 건드리지 않습니다. ' +
           '원본은 <b>_session.bak.json</b> 으로 보관됩니다.' +
         '</div>' +
         '<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;font-size:12px;">' +
@@ -537,7 +537,7 @@
         });
         toast('📥 ' + r.got + '장 복구' +
               (r.noServer ? ' · 서버에 없음 ' + r.noServer + '건' : '') +
-              (r.unmatched ? ' · 호수 못 찾음 ' + r.unmatched : '') +
+              (r.unmatched ? ' · 장소 못 찾음 ' + r.unmatched : '') +
               (r.failed ? ' · 실패 ' + r.failed : ''), r.got ? 'ok' : 'err');
         var rep3 = await PhotoAudit.scanAll(null, rangeOpts());
         render(box, rep3, chk.checked);

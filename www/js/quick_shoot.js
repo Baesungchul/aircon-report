@@ -133,7 +133,7 @@
   function shootCurrent() {
     if (!units.length) return;
     if (units.length === 1) { shootUnit(units[0]); return; }
-    choose('어느 호수인가요?', units.map(function (u) {
+    choose('어느 장소인가요?', units.map(function (u) {
       return { t: u.name, d: '작업 전 ' + u.before.length + '장 · 작업 후 ' + u.after.length + '장', on: function () { shootUnit(u); } };
     }));
   }

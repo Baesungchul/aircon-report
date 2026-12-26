@@ -51,7 +51,7 @@
     }
     if (name === 'report') {
       if (!hasUnits()) {
-        if (typeof showToast === 'function') showToast('먼저 작업(호수)을 추가해주세요', 'err');
+        if (typeof showToast === 'function') showToast('먼저 작업할 장소를 추가해 주세요', 'err');
         setActive('work');
         return;
       }

@@ -60,9 +60,9 @@ function bindAll() {
               <div style="background:var(--sf);border-radius:14px;padding:20px;max-width:400px;width:100%;">
                 <div style="font-size:16px;font-weight:800;margin-bottom:8px;">「1곳」으로 바꿀 수 없습니다</div>
                 <div style="font-size:13px;color:var(--mu);line-height:1.7;margin-bottom:16px;">
-                  현재 <b style="color:var(--tx);">${units.length}개</b> 영역이 입력되어 있습니다.<br>
-                  「1곳」에는 <b style="color:var(--tx);">호수 1개</b>만 넣을 수 있습니다.<br><br>
-                  영역을 <b style="color:var(--dn);">1개만 남기고 삭제</b>하면<br>
+                  현재 <b style="color:var(--tx);">${units.length}개</b> 장소가 입력되어 있습니다.<br>
+                  「1곳」에는 <b style="color:var(--tx);">장소를 1개</b>만 넣을 수 있습니다.<br><br>
+                  장소를 <b style="color:var(--dn);">1개만 남기고 삭제</b>하면<br>
                   「1곳」으로 바꿀 수 있습니다.
                 </div>
                 <button class="btn b-ghost" style="width:100%;justify-content:center;" id="modeBlockClose">확인</button>
@@ -1312,7 +1312,7 @@ async function showPhotoLoadingModalForUnit(u) {
   overlay.innerHTML = `
     <div style="background:var(--sf);border-radius:14px;padding:24px 28px;max-width:340px;width:100%;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.5);">
       <div style="font-size:32px;margin-bottom:14px;">📷</div>
-      <div style="font-weight:700;font-size:16px;margin-bottom:6px;">${u.name || '호수'} 사진 불러오는 중</div>
+      <div style="font-weight:700;font-size:16px;margin-bottom:6px;">${u.name || '장소'} 사진 불러오는 중</div>
       <div id="photoLoadCount" style="font-size:13px;color:var(--mu);margin-bottom:14px;">0 / ${total}장</div>
       <div style="height:6px;background:var(--bd);border-radius:3px;overflow:hidden;">
         <div id="photoLoadBar" style="height:100%;background:var(--ac);border-radius:3px;width:0%;transition:width 0.3s;"></div>
@@ -1573,7 +1573,7 @@ function addUnit(name) {
   }
   const inp=document.getElementById('newName');
   const n=(name!==undefined?name:inp.value).trim();
-  if(!n){ showToast('호수명을 입력해주세요','err'); return; }
+  if(!n){ showToast('장소 이름을 입력해주세요','err'); return; }
   const _newU={id:nid++,name:n,before:[],after:[],specials:[],open:true,customer:{phone:'',address:'',memo:''}};
   units.push(_newU);
   // ★ 생성 즉시 workNN 번호 고정 (미사용 최소번호) - 이름 변경/저장 순서와 무관하게 유지
@@ -1588,13 +1588,13 @@ function bulkAdd() {
     showHouseholdLimitDialog();
     return;
   }
-  const raw=prompt('여러 호수를 한꺼번에 입력하세요\n\n📌 구분자: 쉼표(,) 또는 슬래시(/)\n\n예시 1) 101동 201호, 101동 202호, 101동 203호\n예시 2) 201호 / 202호 / 203호');
+  const raw=prompt('여러 장소를 한꺼번에 입력하세요\n\n📌 구분자: 쉼표(,) 또는 슬래시(/)\n\n예시 1) 101동 201호, 101동 202호, 101동 203호\n예시 2) 201호 / 202호 / 203호');
   if(!raw) return;
   // 반각/전각 쉼표, 반각/전각 슬래시, 줄바꿈 모두 구분자로 인식
   const lines=raw.split(/[,，\/／\n]/).map(l=>l.trim()).filter(Boolean);
   if(lines.length===0) return;
   if(lines.length===1) {
-    showToast('구분자(쉼표/슬래시)가 없습니다. 단일 호수로 추가합니다','err');
+    showToast('구분자(쉼표/슬래시)가 없습니다. 장소 1개로 추가합니다','err');
   }
   lines.forEach(l=>{
     const _u={id:nid++,name:l,before:[],after:[],specials:[],open:false,customer:{phone:'',address:'',memo:''}};
@@ -1607,7 +1607,7 @@ function bulkAdd() {
 async function deleteUnit(id) {
   const _u = (typeof findU === 'function') ? findU(id) : (units || []).find(x => x.id === id);
   const _uname = (_u && _u.name) || '';
-  if(!confirm('이 호수를 삭제할까요?')) return;
+  if(!confirm('이 장소를 삭제할까요?')) return;
   units=units.filter(u=>u.id!==id);
   renderAll(); updateStats(); sessionAutoSave();
   /* ★ 2026-08-13: 그 호수에 상대가 보탠 사진이 클라우드에 남아 있으면,
@@ -1678,7 +1678,7 @@ async function clearAll() {
 
   // 확인 메시지
   let msg = `🗑️ 현재 작업을 완전히 삭제할까요?\n\n`;
-  msg += `${apt || '(이름 없음)'}\n호수 ${units.length}개\n\n`;
+  msg += `${apt || '(이름 없음)'}\n장소 ${units.length}개\n\n`;
   if (hasFolder) {
     msg += `※ 저장 폴더와 사진도 모두 삭제됩니다.\n작업 기록에서도 제거됩니다.\n`;
   } else {
@@ -1913,7 +1913,7 @@ async function guardLeaveWorkTab() {
   if (!hasUnits) {
     var saved = (typeof currentFolderName !== 'undefined') && !!currentFolderName;
     if (!saved) return true; // 저장된 적 없는 새 작업 → 물어볼 것 없이 이동
-    var del = confirm('작업 내용(호수)이 없습니다.\n\n현재 작업을 삭제할까요?\n· 폴더·사진·스케줄에서 함께 제거됩니다 (되돌릴 수 없음)\n\n[취소]를 누르면 작업탭에 그대로 머뭅니다.');
+    var del = confirm('등록한 장소가 없습니다.\n\n현재 작업을 삭제할까요?\n· 폴더·사진·스케줄에서 함께 제거됩니다 (되돌릴 수 없음)\n\n[취소]를 누르면 작업탭에 그대로 머뭅니다.');
     if (!del) return false;           // 취소 → 머무름
     await performDeleteCurrentWork();  // 삭제 후 이동
     return true;
@@ -2007,7 +2007,7 @@ async function newWork(presetDate, opts) {
     //   1단계: 저장할까? (예/아니오)
     //   2단계: 그래서 새작업 시작할까? (예/아니오) - 마지막 회피 기회
     const wantSave = confirm(
-      `📋 현재 작업: 호수 ${units.length}개, 사진 ${totalPhotos}장\n\n` +
+      `📋 현재 작업: 장소 ${units.length}개, 사진 ${totalPhotos}장\n\n` +
       `💾 저장 안 된 변경사항이 있어요.\n\n` +
       `확인 → 저장 후 진행\n` +
       `취소 → 저장 안 함`
@@ -2018,8 +2018,8 @@ async function newWork(presetDate, opts) {
   } else {
     // 변경 없음 또는 폴더 없음 - 단순 확인
     const msg = photoFolderHandle
-      ? `📋 현재 작업: 호수 ${units.length}개, 사진 ${totalPhotos}장\n\n(이미 저장됨) 새 작업을 시작할까요?`
-      : `📋 현재 작업: 호수 ${units.length}개, 사진 ${totalPhotos}장\n\n⚠️ 저장 폴더가 없어 사진은 저장되지 않습니다.\n새 작업을 시작할까요?`;
+      ? `📋 현재 작업: 장소 ${units.length}개, 사진 ${totalPhotos}장\n\n(이미 저장됨) 새 작업을 시작할까요?`
+      : `📋 현재 작업: 장소 ${units.length}개, 사진 ${totalPhotos}장\n\n⚠️ 저장 폴더가 없어 사진은 저장되지 않습니다.\n새 작업을 시작할까요?`;
     if (!(opts && opts.quick && photoFolderHandle) && !confirm(msg)) return;
     _skipBackgroundSave = true;  // 변경 없으니 백그라운드 저장 스킵
   }
@@ -2474,15 +2474,15 @@ function showCopyFromOtherDialog(uid) {
   );
 
   if (candidates.length === 0) {
-    showToast('복사할 수 있는 호수가 없습니다', 'err');
+    showToast('복사할 수 있는 장소가 없습니다', 'err');
     return;
   }
 
   const html = `
     <div style="position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:1700;display:flex;align-items:center;justify-content:center;padding:16px;" id="copyOtherOverlay">
       <div style="background:var(--sf);border-radius:14px;padding:20px;max-width:480px;width:100%;max-height:80vh;display:flex;flex-direction:column;">
-        <div style="font-size:16px;font-weight:800;margin-bottom:6px;">📋 어느 호수에서 복사할까요?</div>
-        <div style="font-size:12px;color:var(--mu);margin-bottom:14px;">선택한 호수의 전화번호/주소/메모가 ${escapeHtml(u.name)}에 복사됩니다.</div>
+        <div style="font-size:16px;font-weight:800;margin-bottom:6px;">📋 어느 장소에서 복사할까요?</div>
+        <div style="font-size:12px;color:var(--mu);margin-bottom:14px;">선택한 장소의 전화번호/주소/메모가 ${escapeHtml(u.name)}에 복사됩니다.</div>
         <div style="overflow-y:auto;display:flex;flex-direction:column;gap:8px;">
           ${candidates.map(c => `
             <button class="btn b-ghost copy-from-btn" data-from="${c.id}" style="width:100%;justify-content:flex-start;text-align:left;padding:12px;">
@@ -2710,7 +2710,7 @@ function applyWorkTypeUI() {
     // 시설 모드: 항상 추가 가능
     if (newName) {
       newName.disabled = false;
-      newName.placeholder = '영역 추가 (예: 1웨이 1호, 작은 도서관)';
+      newName.placeholder = '장소 추가 (예: 101동 201호, 1층 홀)';
     }
     if (btnAdd) btnAdd.disabled = false;
     if (btnBulk) btnBulk.disabled = false;
@@ -2721,8 +2721,8 @@ function applyWorkTypeUI() {
     if (newName) {
       newName.disabled = lock;
       newName.placeholder = lock
-        ? '호수를 더 넣으려면 「여러 호수」 선택'
-        : '호수 추가 (예: 101동 201호)';
+        ? '장소를 더 넣으려면 「여러 곳」 선택'
+        : '장소 추가 (예: 101동 201호, 거실)';
     }
     if (btnAdd) btnAdd.disabled = lock;
     if (btnBulk) btnBulk.disabled = lock;
@@ -2763,15 +2763,15 @@ function showHouseholdLimitDialog() {
   const html = `
     <div style="position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:1700;display:flex;align-items:center;justify-content:center;padding:16px;" id="houseLimitOverlay">
       <div style="background:var(--sf);border-radius:14px;padding:20px;max-width:420px;width:100%;">
-        <div style="font-size:16px;font-weight:800;margin-bottom:6px;">「1곳」에는 호수 1개만 넣을 수 있습니다</div>
+        <div style="font-size:16px;font-weight:800;margin-bottom:6px;">「1곳」에는 장소를 1개만 넣을 수 있습니다</div>
         <div style="font-size:12px;color:var(--mu);margin-bottom:14px;line-height:1.6;">
-          호수를 더 넣으려면:<br>
+          장소를 더 넣으려면:<br>
           • 고객이 다르면 → <b>새 작업</b>으로 분리<br>
-          • 고객이 같으면 → <b>여러 호수</b>로 변경
+          • 고객이 같으면 → <b>여러 곳</b>로 변경
         </div>
         <div style="display:flex;flex-direction:column;gap:8px;">
           <button class="btn b-orange" id="hlNewWork" style="width:100%;justify-content:center;">🆕 새 작업 만들기</button>
-          <button class="btn b-blue" id="hlChangeMode" style="width:100%;justify-content:center;">「여러 호수」로 변경</button>
+          <button class="btn b-blue" id="hlChangeMode" style="width:100%;justify-content:center;">「여러 곳」로 변경</button>
           <button class="btn b-ghost" id="hlCancel" style="width:100%;justify-content:center;">취소</button>
         </div>
       </div>

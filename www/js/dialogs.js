@@ -96,7 +96,7 @@ function quickSnapshot() {
 // 저장 버튼 메인 핸들러 - 상황에 맞게 자동 분기
 async function handleSaveClick() {
   if (units.length === 0) {
-    showToast('저장할 호수가 없습니다', 'err');
+    showToast('저장할 장소가 없습니다', 'err');
     return;
   }
 
@@ -705,7 +705,7 @@ async function saveToFolder(opts) {
 }
 
 function openSaveDialog() {
-  if(units.length===0){ showToast('저장할 호수가 없습니다','err'); return; }
+  if(units.length===0){ showToast('저장할 장소가 없습니다','err'); return; }
   const apt=document.getElementById('aptName').value||'';
   const date=document.getElementById('workDate').value||'';
   const suggested=apt&&date?`${apt} (${date})`:(apt||'작업내용');
@@ -1024,7 +1024,7 @@ async function renderLoadList() {
         <div class="sl-info" data-fload="${s.name}" style="cursor:pointer;">
           <div class="sl-name">📁 ${escH(s.data.apt || '작업')} <span style="font-size:11px;color:var(--mu);font-weight:500;">· ${s.data.date || s.name}</span></div>
           ${unitsPreview ? `<div class="sl-units" style="font-size:11px;color:var(--ac2);margin:3px 0;line-height:1.4;word-break:break-all;">🏠 ${unitsPreview}</div>` : ''}
-          <div class="sl-meta">${ts} · ${uc}호수 · 사진 ${phc}장${custCount > 0 ? ` · 📞${custCount}명` : ''}</div>
+          <div class="sl-meta">${ts} · 장소 ${uc}개 · 사진 ${phc}장${custCount > 0 ? ` · 📞${custCount}명` : ''}</div>
         </div>
         <div class="sl-btns">
           <button class="btn b-blue b-xs" data-fload="${s.name}">불러오기</button>
@@ -1076,7 +1076,7 @@ async function deleteDateFolder(target) {
   if (!confirm(
     `🗑️ 다음 작업을 삭제할까요?\n\n` +
     `${apt} · ${dateStr}\n` +
-    `${(target.data.units||[]).length}개 호수\n\n` +
+    `${(target.data.units||[]).length}개 장소\n\n` +
     `※ 폴더의 사진과 모든 파일이 삭제됩니다.\n` +
     `이 작업은 되돌릴 수 없습니다.`
   )) return;
@@ -1714,7 +1714,7 @@ async function _restoreFromDataInner(data, dateDir) {
     if (workDirFailed.length > 0 && typeof showToast === 'function') {
       const names = workDirFailed.map(f => f.name).join(', ');
       setTimeout(() => {
-        showToast(`⚠️ ${workDirFailed.length}개 호수 폴더 못 찾음: ${names}`, 'err');
+        showToast(`⚠️ ${workDirFailed.length}개 장소 폴더 못 찾음: ${names}`, 'err');
       }, 1500);
     }
     console.log(`[restore] workDir 스캔: ${Date.now() - _tScan0}ms`);
@@ -2097,7 +2097,7 @@ async function openSavedList() {
       return `<div class="sl-item" data-sid="${s.saveId}">
         <div class="sl-info" data-load="${s.saveId}">
           <div class="sl-name">💾 ${escH(s.label)}</div>
-          <div class="sl-meta">${ts} · ${uc}호수 · 사진 ${phc}장</div>
+          <div class="sl-meta">${ts} · 장소 ${uc}개 · 사진 ${phc}장</div>
         </div>
         <div class="sl-btns">
           <button class="btn b-blue b-xs" data-load="${s.saveId}">불러오기</button>

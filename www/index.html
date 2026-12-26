@@ -52,7 +52,7 @@
       <div class="hf"><label data-i18n="main.workDate">작업일자</label><input id="workDate" type="date"></div>
       <div class="hf"><label data-i18n="main.worker">담당자</label><input id="workerName" data-i18n-placeholder="main.placeholder.workerName" placeholder="성함" list="workerNameList" autocomplete="off"><datalist id="workerNameList"></datalist></div>
     </div>
-    <div style="font-size:11px;color:var(--mu);margin:2px 2px 0;">담당자와 호수(1개 이상)를 입력해야 저장됩니다</div>
+    <div style="font-size:11px;color:var(--mu);margin:2px 2px 0;">담당자와 장소(1개 이상)를 입력해야 저장됩니다</div>
 
     <!-- 작업 유형 -->
     <div class="work-type-row">
@@ -63,7 +63,7 @@
       </label>
       <label class="work-type-opt">
         <input type="radio" name="workType" value="facility" id="workTypeFacility">
-        <span class="work-type-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M6 21V4a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v17M16 21V9h3a1 1 0 0 1 1 1v11M9 7h2M9 11h2M9 15h2"/></svg>여러 호수</span>
+        <span class="work-type-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M6 21V4a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v17M16 21V9h3a1 1 0 0 1 1 1v11M9 7h2M9 11h2M9 15h2"/></svg>여러 곳</span>
         <span class="work-type-desc">한 고객의 여러 공간</span>
       </label>
     </div>
@@ -107,7 +107,7 @@
   <!-- 총 호수: 검색바 옆 칩으로 표시 -->
 
   <div class="add-row">
-    <input class="add-inp" id="newName" data-i18n-placeholder="unit.placeholder" placeholder="동호수 입력 (예: 101동 201호)">
+    <input class="add-inp" id="newName" data-i18n-placeholder="unit.placeholder" placeholder="장소 추가 (예: 101동 201호, 거실)">
     <button class="btn b-blue" id="btnAdd" data-i18n="unit.add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg> 추가</button>
   </div>
 

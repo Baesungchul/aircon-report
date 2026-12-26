@@ -577,7 +577,7 @@ async function buildAndPreview(){
   if (typeof _appBusy !== 'undefined' && _appBusy) return;
 
   if (!units || units.length === 0) {
-    showToast('호수를 먼저 추가해주세요', 'err');
+    showToast('장소를 먼저 추가해주세요', 'err');
     return;
   }
 

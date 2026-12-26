@@ -673,7 +673,7 @@ async function renderCustomerList(opts) {
       ${!_customerUseDefault ? `<button class="btn b-ghost b-xs" id="custDateReset">최근 ${CUSTOMER_DEFAULT_DAYS}일</button>` : ''}
     </div>
 
-    <input class="cust-inp" id="customerSearchInp" type="text" placeholder="🔍 작업명/호수/이름/전화번호 검색" value="${escHtmlSafe(_customerSearch)}" style="width:100%;margin-bottom:12px;">
+    <input class="cust-inp" id="customerSearchInp" type="text" placeholder="🔍 작업명/장소/이름/전화번호 검색" value="${escHtmlSafe(_customerSearch)}" style="width:100%;margin-bottom:12px;">
 
     <div style="display:flex;flex-direction:column;gap:8px;">
       ${filtered.length === 0
@@ -1309,7 +1309,7 @@ function renderCustomerCard(c) {
       const more = zones.length > 2 ? ` +${zones.length - 2}` : '';
       unitInfo = `${shown}${more}`;
     } else {
-      unitInfo = '여러 호수';
+      unitInfo = '여러 곳';
     }
   } else {
     const unit = lastWork?.unit || '';

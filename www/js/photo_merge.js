@@ -111,7 +111,7 @@
     if (!u) return;
     var n = (u.before || []).length + (u.after || []).length;
     (u.specials || []).forEach(function (s0) { n += ((s0 && s0.photos) || []).length; });
-    if (n < 2) { toast('이 동호수에 사진이 2장 이상 있어야 합칠 수 있습니다', 'err'); return; }
+    if (n < 2) { toast('이 장소에 사진이 2장 이상 있어야 합칠 수 있습니다', 'err'); return; }
     /* 접혀 있으면 펼친다 — 썸네일이 그려져야 고를 수 있다 */
     if (!u.open && typeof renderAll === 'function') { u.open = true; renderAll(); }
     curUid = uid;

@@ -26,17 +26,17 @@ const I18N = {
     'btn.jpg': '🖼️ JPG',
 
     // 통계 카드
-    'stats.totalUnits': '총 호수',
+    'stats.totalUnits': '총 장소',
     'stats.completed': '전후 완비',
     'stats.incomplete': '미완료',
     'stats.totalPhotos': '총 사진',
 
     // 호수 입력
-    'unit.placeholder': '동호수 입력 (예: 101동 201호)',
+    'unit.placeholder': '장소 추가 (예: 101동 201호, 거실)',
     'unit.add': '➕ 추가',
     'unit.bulk': '📋 일괄',
     'unit.delete': '삭제',
-    'unit.search': '🔍 호수 검색',
+    'unit.search': '🔍 장소 검색',
     'unit.expandAll': '전체 펼치기',
     'unit.collapseAll': '전체 접기',
     'unit.before': '작업 전',
@@ -112,7 +112,7 @@ const I18N = {
     'load.count': '{n}개 작업',
     'load.btn.load': '불러오기',
     'load.btn.delete': '삭제',
-    'load.unitsAndPhotos': '{u}호수 · 사진 {p}장',
+    'load.unitsAndPhotos': '장소 {u}개 · 사진 {p}장',
 
     // 기간 설정
     'period.title': '🔍 기간 설정',
@@ -177,29 +177,29 @@ const I18N = {
     // 토스트 메시지
     'msg.saveSuccess': '✓ 저장 완료',
     'msg.saveFailed': '저장 실패',
-    'msg.loadSuccess': '✓ {n}호수 불러옴',
+    'msg.loadSuccess': '✓ 장소 {n}개 불러옴',
     'msg.loadFailed': '불러오기 실패',
     'msg.deleted': '✓ "{name}" 삭제됨',
     'msg.deleteFailed': '삭제 실패',
     'msg.newWork': '🆕 새 작업',
     'msg.unitAdded': '✓ 추가됨',
-    'msg.unitDeleted': '✓ 호수 삭제됨',
+    'msg.unitDeleted': '✓ 장소 삭제됨',
     'msg.photoAdded': '✓ 사진 {n}장 추가',
-    'msg.alreadyExists': '이미 있는 호수입니다',
-    'msg.emptyName': '호수를 입력하세요',
+    'msg.alreadyExists': '이미 있는 장소입니다',
+    'msg.emptyName': '장소를 입력하세요',
 
     // 확인 다이얼로그
-    'confirm.newWork.title': '📋 현재 작업: 호수 {u}개, 사진 {p}장',
+    'confirm.newWork.title': '📋 현재 작업: 장소 {u}개, 사진 {p}장',
     'confirm.newWork.withFolder': '저장 폴더에 자동 저장 후 새 작업을 시작합니다.\n계속할까요?',
     'confirm.newWork.noFolder': '새 작업을 시작합니다.\n(저장 폴더가 없어 사진은 저장되지 않습니다)',
     'confirm.deleteWork.title': '🗑️ 다음 작업을 삭제할까요?',
-    'confirm.deleteWork.detail': '{apt} · {date}\n{n}개 호수',
+    'confirm.deleteWork.detail': '{apt} · {date}\n{n}개 장소',
     'confirm.deleteWork.warn': '※ 폴더의 사진과 모든 파일이 삭제됩니다.\n이 작업은 되돌릴 수 없습니다.',
     'confirm.exit': '앱을 종료하시겠습니까?\n\n작업 내용은 자동으로 저장되어 있어 다음에 다시 열 수 있습니다.',
-    'confirm.deleteUnit': '"{name}" 호수를 삭제할까요?',
+    'confirm.deleteUnit': '"{name}" 장소를 삭제할까요?',
     'confirm.deletePhoto': '사진을 삭제할까요?',
-    'confirm.restore.detail': '📋 {apt} · {date}\n{u}개 호수, 사진 {p}장',
-    'confirm.restore.options': '▶ 확인: 사진까지 복원 (느림)\n▶ 취소: 호수 정보만 복원 (빠름)',
+    'confirm.restore.detail': '📋 {apt} · {date}\n{u}개 장소, 사진 {p}장',
+    'confirm.restore.options': '▶ 확인: 사진까지 복원 (느림)\n▶ 취소: 장소 정보만 복원 (빠름)',
   },
 
   en: {

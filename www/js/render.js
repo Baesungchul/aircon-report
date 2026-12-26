@@ -76,12 +76,12 @@ function renderCustomerCopyButtons(u) {
 
   // 직전 호수 복사
   if (prevHasPhone) {
-    html += `<button class="cust-copy-btn cust-copy-prev" data-uid="${u.id}" data-from="${prevUnit.id}">위 동호수와 동일 (${escH(prevUnit.name)})</button>`;
+    html += `<button class="cust-copy-btn cust-copy-prev" data-uid="${u.id}" data-from="${prevUnit.id}">위 장소와 동일 (${escH(prevUnit.name)})</button>`;
   }
 
   // 다른 호수 선택
   if (others.length > (prevHasPhone ? 1 : 0)) {
-    html += `<button class="cust-copy-btn cust-copy-other" data-uid="${u.id}">다른 동호수에서 복사</button>`;
+    html += `<button class="cust-copy-btn cust-copy-other" data-uid="${u.id}">다른 장소에서 복사</button>`;
   }
 
   html += '</div>';
@@ -232,8 +232,8 @@ function renderAll() {
           <span class="u-chev ${u.open?'open':''}">${ICO.chevD}</span>
           <div class="u-head-actions">
             ${badge}
-            <button class="icon-btn u-act u-gal-btn" data-uid="${u.id}" title="이 동호수 사진을 휴대폰 갤러리에 저장">${ICO.gallery}<span>갤러리 저장</span></button>
-            <button class="icon-btn u-act u-pm-btn" data-uid="${u.id}" type="button" title="이 동호수 사진 여러 장을 한 장으로 합치기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg><span>사진 합치기</span></button>
+            <button class="icon-btn u-act u-gal-btn" data-uid="${u.id}" title="이 장소 사진을 휴대폰 갤러리에 저장">${ICO.gallery}<span>갤러리 저장</span></button>
+            <button class="icon-btn u-act u-pm-btn" data-uid="${u.id}" type="button" title="이 장소 사진 여러 장을 한 장으로 합치기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg><span>사진 합치기</span></button>
             <button class="icon-btn u-act del-btn" data-id="${u.id}" title="삭제">${ICO.trash}</button>
           </div>
         </div>

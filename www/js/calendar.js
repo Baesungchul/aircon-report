@@ -3233,7 +3233,7 @@
         '<div style="flex:1;"><label style="font-size:12px;color:var(--mu);font-weight:700;">동호수' +
           (_unitLocked ? ' <span style="font-weight:400;">(여러 개)</span>' : '') + '</label>' +
           '<input class="cust-inp" id="weUnit" type="text" value="' + _escH(curUnit) + '"' +
-            (_unitLocked ? ' readonly title="호수가 여러 개입니다 — 작업탭에서 열어 수정하세요" style="width:100%;margin-top:4px;opacity:.6;"'
+            (_unitLocked ? ' readonly title="장소가 여러 개입니다 — 작업탭에서 열어 수정하세요" style="width:100%;margin-top:4px;opacity:.6;"'
                          : ' placeholder="예: 101동 502호" style="width:100%;margin-top:4px;"') + '></div>' +
       '</div>';
     }
@@ -3253,7 +3253,7 @@
         '<div style="background:var(--sf);border-radius:14px;padding:20px;max-width:460px;width:100%;max-height:calc(100vh - 44px);overflow-y:auto;-webkit-overflow-scrolling:touch;">' +
           '<div style="font-size:16px;font-weight:800;margin-bottom:4px;">📄 작업 정보</div>' +
           '<div style="font-size:12px;color:var(--mu);margin-bottom:14px;">' + _subTitle + '</div>' +
-          (isShared ? '<div style="font-size:11px;color:var(--mu);background:var(--sf2,#2a2f36);border-radius:8px;padding:8px 10px;margin-bottom:12px;line-height:1.6;">여기서 고친 내용은 상대에게도 반영됩니다. 사진과 호수 구성은 원작업자 쪽에 있어 작업탭에서만 다룹니다.</div>' : '') +
+          (isShared ? '<div style="font-size:11px;color:var(--mu);background:var(--sf2,#2a2f36);border-radius:8px;padding:8px 10px;margin-bottom:12px;line-height:1.6;">여기서 고친 내용은 상대에게도 반영됩니다. 사진과 장소 구성은 원작업자 쪽에 있어 작업탭에서만 다룹니다.</div>' : '') +
           '<div style="display:flex;flex-direction:column;gap:10px;">' +
             '<div style="display:flex;gap:8px;">' +
               '<div style="flex:1;"><label style="font-size:12px;color:var(--mu);font-weight:700;">작업일자</label>' +
@@ -3817,7 +3817,7 @@
               '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">동호수</label><input class="cust-inp" id="qwUnit" type="text" placeholder="예: 101동 502호" style="width:100%;margin-top:4px;"></div>' +
             '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">작업 유형</label><div style="display:flex;gap:8px;margin-top:4px;">' +
               '<button type="button" class="btn b-ghost qwType" data-t="household" style="flex:1;justify-content:center;">1곳</button>' +
-              '<button type="button" class="btn b-ghost qwType" data-t="facility" style="flex:1;justify-content:center;">여러 호수</button></div></div>' +
+              '<button type="button" class="btn b-ghost qwType" data-t="facility" style="flex:1;justify-content:center;">여러 곳</button></div></div>' +
             (_manyPf ? '' : _pfHtml) +
               '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">종료일 (여러 날 작업일 때만)</label><input class="cust-inp" id="qwEndDate" type="date" style="width:100%;margin-top:4px;"></div>' +
               '<div><label style="font-size:12px;color:var(--mu);font-weight:700;">메모</label><textarea class="cust-memo" id="qwMemo" rows="2" placeholder="메모" style="width:100%;margin-top:4px;"></textarea></div>' +
@@ -3934,7 +3934,7 @@
       // ★ 필수 항목 검증 — 비어있는 항목을 모두 모아 한 번에 안내하고 첫 항목으로 포커스
       var _miss = [];
       if (!date) _miss.push('작업일자');
-      if (!apt && !unit) _miss.push('작업명 또는 호수');
+      if (!apt && !unit) _miss.push('작업명 또는 동호수');
       if (!worker) _miss.push('담당자');
       if (_miss.length) {
         if (typeof showToast === 'function') showToast('필수 항목을 입력해주세요: ' + _miss.join(', '), 'err');
